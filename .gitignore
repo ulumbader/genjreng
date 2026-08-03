@@ -1,0 +1,33 @@
+# Environment and credentials
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+
+# Dependencies
+**/node_modules/
+**/vendor/
+
+# Build output
+**/.next/
+**/out/
+**/build/
+**/public/build/
+**/public/hot
+
+# Local runtime and cache
+**/*.log
+**/*.tsbuildinfo
+**/.phpunit.cache
+**/.phpunit.result.cache
+**/.cache/
+genjreng/public/storage
+
+# IDE and operating system files
+.idea/
+.vscode/
+.fleet/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
