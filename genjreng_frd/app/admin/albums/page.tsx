@@ -161,7 +161,7 @@ export default function AdminAlbumsPage() {
     try {
       await api(`/albums/${deleteAlbum.id}`, { method: "DELETE" });
       setDeleteAlbum(null);
-      await fetchData();
+      setAlbums(prev => prev.filter(s => s.id !== deleteAlbum.id));
     } catch (e) {
       setDeleteError(e instanceof ApiError ? e.message : "Gagal menghapus album.");
     } finally { setDeleteLoading(null); }

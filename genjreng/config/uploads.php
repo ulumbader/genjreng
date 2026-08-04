@@ -2,10 +2,10 @@
 
 return [
     'audio' => [
-        'max_kilobytes' => 102400,
-        'max_mb' => 100,
-        'max_bytes' => 104857600,
-        'extensions' => ['mp3', 'wav', 'ogg'],
+        'max_kilobytes' => 512000,
+        'max_mb' => 500,
+        'max_bytes' => 524288000,
+        'extensions' => ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'wma', 'aiff', 'aif', 'opus', 'webm', 'alac', 'ape', 'dsf', 'dff', 'wv'],
     ],
 
     'cover' => [

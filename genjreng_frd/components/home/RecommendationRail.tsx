@@ -1,8 +1,8 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { Music2, Pause, Play, Sparkles } from "lucide-react";
-import { useId, useMemo } from "react";
+import { ChevronLeft, ChevronRight, Music2, Pause, Play, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import AddToPlaylistButton from "@/components/AddToPlaylistButton";
 import LikeButton from "@/components/LikeButton";
 import {
@@ -64,6 +64,31 @@ export default function RecommendationRail({
   );
   const hasReasons = uniqueItems.some((item) => item.reason);
 
+  const scrollRef = useRef<HTMLUListElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const checkScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 1);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  }, []);
+
+  useEffect(() => {
+    checkScroll();
+    const el = scrollRef.current;
+    if (!el) return;
+    el.addEventListener("scroll", checkScroll, { passive: true });
+    const ro = new ResizeObserver(checkScroll);
+    ro.observe(el);
+    return () => { el.removeEventListener("scroll", checkScroll); ro.disconnect(); };
+  }, [checkScroll, uniqueItems]);
+
+  function scrollBy(dir: -1 | 1) {
+    scrollRef.current?.scrollBy({ left: dir * scrollRef.current.clientWidth * 0.75, behavior: "smooth" });
+  }
+
   if (uniqueItems.length === 0) return null;
 
   function handlePlay(song: RecommendationSong) {
@@ -91,11 +116,32 @@ export default function RecommendationRail({
             </p>
           )}
         </div>
+        <div className="hidden gap-1.5 lg:flex">
+          <button
+            type="button"
+            aria-label="Geser kiri"
+            disabled={!canScrollLeft}
+            onClick={() => scrollBy(-1)}
+            className="flex size-8 items-center justify-center rounded-full border border-border-subtle bg-bg-elevated text-text-secondary transition-colors hover:bg-bg-base hover:text-text-primary disabled:opacity-30 disabled:pointer-events-none"
+          >
+            <ChevronLeft size={18} />
+          </button>
+          <button
+            type="button"
+            aria-label="Geser kanan"
+            disabled={!canScrollRight}
+            onClick={() => scrollBy(1)}
+            className="flex size-8 items-center justify-center rounded-full border border-border-subtle bg-bg-elevated text-text-secondary transition-colors hover:bg-bg-base hover:text-text-primary disabled:opacity-30 disabled:pointer-events-none"
+          >
+            <ChevronRight size={18} />
+          </button>
+        </div>
       </div>
 
       <ul
+        ref={scrollRef}
         role="list"
-        className="scrollbar-hide -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-3 md:-mx-6 md:gap-4 md:px-6 lg:-mx-8 lg:px-8"
+        className="scrollbar-hide flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3 md:gap-4"
       >
         {uniqueItems.map(({ song, reason }) => {
           const artwork = mediaUrl(song.cover_image ?? song.album?.cover_image);

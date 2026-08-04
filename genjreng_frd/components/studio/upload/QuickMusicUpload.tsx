@@ -31,7 +31,7 @@ import UploadProgress from "./UploadProgress";
 type UploadMode = "single" | "album";
 type SongItem = UploadQueueItem<UploadSong>;
 
-const AUDIO_ACCEPT = ".mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg";
+const AUDIO_ACCEPT = ".mp3,.wav,.ogg,.flac,.m4a,.aac,.wma,.aiff,.aif,.opus,.webm,.alac,.ape,.dsf,.dff,.wv,audio/mpeg,audio/wav,audio/ogg,audio/flac,audio/x-flac,audio/mp4,audio/aac,audio/x-ms-wma,audio/aiff,audio/x-aiff,audio/opus,audio/webm,audio/x-ape,audio/x-wavpack";
 const COVER_ACCEPT = ".jpg,.jpeg,.png,.gif,.webp,image/jpeg,image/png,image/gif,image/webp";
 
 function newUploadId(): string {

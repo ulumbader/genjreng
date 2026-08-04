@@ -394,7 +394,7 @@ export default function AdminSongsPage() {
       await api(`/songs/${deleteSong.id}`, { method: "DELETE" });
       setDeleteSong(null);
       if (songs.length === 1 && page > 1) setPage((current) => current - 1);
-      else await fetchData(page);
+      setSongs(prev => prev.filter(s => s.id !== deleteSong.id));
     } catch (e) {
       setDeleteError(e instanceof ApiError ? e.message : "Gagal menghapus lagu.");
     } finally { setDeleteLoading(null); }
@@ -486,7 +486,7 @@ export default function AdminSongsPage() {
         <label className="block text-sm text-text-secondary mb-1">
           File Audio {prefix === "edit" ? "(kosongkan jika tidak diubah)" : "*"}
         </label>
-        <input type="file" accept="audio/mpeg,audio/wav,audio/ogg,.mp3,.wav,.ogg" onChange={(e) => void onFileChange(e.target.files?.[0] ?? null)}
+        <input type="file" accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a,.aac,.wma,.aiff,.aif,.opus,.webm,.ape,.dsf,.dff,.wv" onChange={(e) => void onFileChange(e.target.files?.[0] ?? null)}
           className="w-full text-sm text-text-secondary file:mr-3 file:rounded-lg file:border-0 file:bg-bg-elevated file:px-3 file:py-1.5 file:text-text-primary file:cursor-pointer" />
         <FieldError errors={errors} field="file_path" />
       </div>
@@ -558,59 +558,59 @@ export default function AdminSongsPage() {
           <div>
             <div className="overflow-x-auto">
               <table className="w-full text-left">
-              <thead>
-                <tr className="border-b border-border-subtle text-text-secondary text-sm">
-                  <th className="px-4 py-3 font-medium">ID</th>
-                  <th className="px-4 py-3 font-medium">Cover</th>
-                  <th className="px-4 py-3 font-medium">#</th>
-                  <th className="px-4 py-3 font-medium">Judul</th>
-                  <th className="px-4 py-3 font-medium">Artist</th>
-                  <th className="px-4 py-3 font-medium">Album</th>
-                  <th className="px-4 py-3 font-medium">Genre</th>
-                  <th className="px-4 py-3 font-medium">Durasi</th>
-                  <th className="px-4 py-3 font-medium text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {songs.map((song) => (
-                  <tr key={song.id} className="border-b border-border-subtle/50 last:border-0 hover:bg-bg-elevated/50 transition-colors">
-                    <td className="px-4 py-3 font-mono text-sm text-text-secondary">{song.id}</td>
-                    <td className="px-4 py-3">
-                      {song.cover_image ? (
-                        <img src={mediaUrl(song.cover_image)} alt={song.title} className="h-10 w-10 rounded object-cover" />
-                      ) : (
-                        <div className="h-10 w-10 rounded border border-border-subtle bg-bg-elevated" />
-                      )}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-sm text-text-secondary">{song.track_number}</td>
-                    <td className="px-4 py-3 text-text-primary font-medium">{song.title}</td>
-                    <td className="px-4 py-3 text-text-secondary text-sm">{song.artist.name}</td>
-                    <td className="px-4 py-3 text-text-secondary text-sm">{song.album?.title ?? "Tanpa album"}</td>
-                    <td className="px-4 py-3 text-text-secondary text-sm">{song.genre?.name ?? "—"}</td>
-                    <td className="px-4 py-3 font-mono text-sm text-text-secondary">{formatDuration(song.duration)}</td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <button onClick={() => openEdit(song)}
-                          className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary transition-colors" title="Edit">
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          onClick={() => {
-                            setDeleteError("");
-                            setDeleteSong(song);
-                          }}
-                          disabled={deleteLoading === song.id}
-                          className="rounded-lg p-1.5 text-red-400 hover:bg-red-400/10 transition-colors disabled:opacity-50"
-                          title="Hapus"
-                          aria-label={`Hapus lagu ${song.title}`}
-                        >
-                          {deleteLoading === song.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
-                        </button>
-                      </div>
-                    </td>
+                <thead>
+                  <tr className="border-b border-border-subtle text-text-secondary text-sm">
+                    <th className="px-4 py-3 font-medium">ID</th>
+                    <th className="px-4 py-3 font-medium">Cover</th>
+                    <th className="px-4 py-3 font-medium">#</th>
+                    <th className="px-4 py-3 font-medium">Judul</th>
+                    <th className="px-4 py-3 font-medium">Artist</th>
+                    <th className="px-4 py-3 font-medium">Album</th>
+                    <th className="px-4 py-3 font-medium">Genre</th>
+                    <th className="px-4 py-3 font-medium">Durasi</th>
+                    <th className="px-4 py-3 font-medium text-right">Aksi</th>
                   </tr>
-                ))}
-              </tbody>
+                </thead>
+                <tbody>
+                  {songs.map((song) => (
+                    <tr key={song.id} className="border-b border-border-subtle/50 last:border-0 hover:bg-bg-elevated/50 transition-colors">
+                      <td className="px-4 py-3 font-mono text-sm text-text-secondary">{song.id}</td>
+                      <td className="px-4 py-3">
+                        {song.cover_image ? (
+                          <img src={mediaUrl(song.cover_image)} alt={song.title} className="h-10 w-10 rounded object-cover" />
+                        ) : (
+                          <div className="h-10 w-10 rounded border border-border-subtle bg-bg-elevated" />
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-sm text-text-secondary">{song.track_number}</td>
+                      <td className="px-4 py-3 text-text-primary font-medium">{song.title}</td>
+                      <td className="px-4 py-3 text-text-secondary text-sm">{song.artist.name}</td>
+                      <td className="px-4 py-3 text-text-secondary text-sm">{song.album?.title ?? "Tanpa album"}</td>
+                      <td className="px-4 py-3 text-text-secondary text-sm">{song.genre?.name ?? "—"}</td>
+                      <td className="px-4 py-3 font-mono text-sm text-text-secondary">{formatDuration(song.duration)}</td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          <button onClick={() => openEdit(song)}
+                            className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary transition-colors" title="Edit">
+                            <Pencil size={16} />
+                          </button>
+                          <button
+                            onClick={() => {
+                              setDeleteError("");
+                              setDeleteSong(song);
+                            }}
+                            disabled={deleteLoading === song.id}
+                            className="rounded-lg p-1.5 text-red-400 hover:bg-red-400/10 transition-colors disabled:opacity-50"
+                            title="Hapus"
+                            aria-label={`Hapus lagu ${song.title}`}
+                          >
+                            {deleteLoading === song.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
             </div>
             {meta && (

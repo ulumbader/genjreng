@@ -229,7 +229,7 @@ export default function NowPlayingView({ open, onClose }: NowPlayingViewProps) {
       </div>
 
       {/* ===== Content on glass surface ===== */}
-      <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 py-8 overflow-y-auto">
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 py-4 sm:py-8 overflow-y-auto">
         {/* Close button */}
         <div className="absolute top-4 left-4 right-4 flex justify-between items-center">
           <button
@@ -248,7 +248,7 @@ export default function NowPlayingView({ open, onClose }: NowPlayingViewProps) {
         </div>
 
         {/* Cover art */}
-        <div className="relative mt-16 mb-8 w-full max-w-xs sm:max-w-sm aspect-square" style={{ perspective: "1000px" }}>
+        <div className="relative mt-12 sm:mt-16 mb-3 sm:mb-6 mx-auto aspect-square" style={{ perspective: "1000px", width: "min(100%, 24rem, 45vh)" }}>
           {coverLayers.length > 0 ? (
             coverLayers.map((layer) => {
               let transformClass = "";
@@ -279,7 +279,7 @@ export default function NowPlayingView({ open, onClose }: NowPlayingViewProps) {
         </div>
 
         {/* Track info */}
-        <div className="w-full max-w-sm text-center mb-6">
+        <div className="w-full max-w-sm text-center mb-3 sm:mb-6">
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-text-primary truncate">
             {title}
           </h1>
@@ -315,7 +315,7 @@ export default function NowPlayingView({ open, onClose }: NowPlayingViewProps) {
         </div>
 
         {/* Progress bar */}
-        <div className="w-full max-w-sm mb-6">
+        <div className="w-full max-w-sm mb-3 sm:mb-6">
           <input
             type="range"
             min={0}
@@ -335,7 +335,7 @@ export default function NowPlayingView({ open, onClose }: NowPlayingViewProps) {
         </div>
 
         {/* Controls */}
-        <div className="flex items-center gap-5 mb-6">
+        <div className="flex items-center gap-3 sm:gap-5 mb-3 sm:mb-6">
           <button
             type="button"
             aria-label={isShuffleEnabled ? "Nonaktifkan shuffle" : "Aktifkan shuffle"}

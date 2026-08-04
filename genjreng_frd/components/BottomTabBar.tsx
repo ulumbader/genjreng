@@ -44,8 +44,10 @@ export default function BottomTabBar() {
   return (
     <nav
       className="lg:hidden fixed bottom-0 left-0 right-0 z-50
-                 glass-surface flex items-center justify-start overflow-x-auto
-                 h-16 px-2 scrollbar-hide"
+                  bg-bg-base/60 backdrop-blur-xl backdrop-saturate-150
+                   border-t border-border-subtle
+                   flex items-center justify-start overflow-x-auto
+                   h-16 px-2 scrollbar-hide"
       aria-label="Navigasi utama"
     >
       {allTabs.map(({ href, label, icon: Icon }) => {
