@@ -16,15 +16,16 @@ interface AlbumSong {
   play_count: number;
   stream_url: string;
   cover_image: string | null;
+  genre: { id: number; name: string } | null;
 }
 
 interface AlbumDetail {
   id: number;
   title: string;
   cover_image: string | null;
-  release_date: string;
+  release_date: string | null;
   artist: { id: number; name: string };
-  genre: { id: number; name: string };
+  genre: { id: number; name: string } | null;
   songs: AlbumSong[];
 }
 
@@ -99,7 +100,7 @@ export default async function AlbumDetailPage({
                 {album.artist.name}
               </Link>
               <span>·</span>
-              <span>{album.genre.name}</span>
+              <span>{album.genre?.name ?? "Tanpa genre"}</span>
               {year && (
                 <>
                   <span>·</span>

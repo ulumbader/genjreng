@@ -5,6 +5,7 @@ import { ArrowLeft, Plus, Pencil, Trash2, Loader2 } from "lucide-react";
 import Link from "next/link";
 import GlassSurface from "@/components/GlassSurface";
 import Modal from "@/components/Modal";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { useRequireAdmin } from "@/lib/useRequireAdmin";
 import { api, ApiError } from "@/lib/api";
 import type { Album, Artist, Genre } from "@/types/admin";
@@ -54,6 +55,8 @@ export default function AdminAlbumsPage() {
   const [editErrors, setEditErrors] = useState<Record<string, string[]>>({});
 
   const [deleteLoading, setDeleteLoading] = useState<number | null>(null);
+  const [deleteAlbum, setDeleteAlbum] = useState<Album | null>(null);
+  const [deleteError, setDeleteError] = useState("");
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -91,8 +94,6 @@ export default function AdminAlbumsPage() {
     const ce: Record<string, string[]> = {};
     if (!addTitle.trim()) ce.title = ["Judul album wajib diisi."];
     if (!addArtistId) ce.artist_id = ["Artist wajib dipilih."];
-    if (!addGenreId) ce.genre_id = ["Genre wajib dipilih."];
-    if (!addReleaseDate) ce.release_date = ["Tanggal rilis wajib diisi."];
     if (Object.keys(ce).length > 0) { setAddErrors(ce); return; }
 
     const fd = new FormData();
@@ -120,8 +121,8 @@ export default function AdminAlbumsPage() {
     setEditAlbum(a);
     setEditTitle(a.title);
     setEditArtistId(String(a.artist.id));
-    setEditGenreId(String(a.genre.id));
-    setEditReleaseDate(a.release_date);
+    setEditGenreId(a.genre ? String(a.genre.id) : "");
+    setEditReleaseDate(a.release_date ?? "");
     setEditCoverImage(null);
     setEditErrors({});
   };
@@ -133,8 +134,6 @@ export default function AdminAlbumsPage() {
     const ce: Record<string, string[]> = {};
     if (!editTitle.trim()) ce.title = ["Judul album wajib diisi."];
     if (!editArtistId) ce.artist_id = ["Artist wajib dipilih."];
-    if (!editGenreId) ce.genre_id = ["Genre wajib dipilih."];
-    if (!editReleaseDate) ce.release_date = ["Tanggal rilis wajib diisi."];
     if (Object.keys(ce).length > 0) { setEditErrors(ce); return; }
 
     const fd = new FormData();
@@ -155,14 +154,16 @@ export default function AdminAlbumsPage() {
     } finally { setEditLoading(false); }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!window.confirm("Yakin ingin menghapus album ini?")) return;
-    setDeleteLoading(id);
+  const handleDelete = async () => {
+    if (!deleteAlbum) return;
+    setDeleteLoading(deleteAlbum.id);
+    setDeleteError("");
     try {
-      await api(`/albums/${id}`, { method: "DELETE" });
-      fetchData();
+      await api(`/albums/${deleteAlbum.id}`, { method: "DELETE" });
+      setDeleteAlbum(null);
+      await fetchData();
     } catch (e) {
-      alert(e instanceof ApiError ? e.message : "Gagal menghapus album.");
+      setDeleteError(e instanceof ApiError ? e.message : "Gagal menghapus album.");
     } finally { setDeleteLoading(null); }
   };
 
@@ -199,16 +200,16 @@ export default function AdminAlbumsPage() {
           <FieldError errors={errors} field="artist_id" />
         </div>
         <div>
-          <label className="block text-sm text-text-secondary mb-1">Genre *</label>
+          <label className="block text-sm text-text-secondary mb-1">Genre</label>
           <select value={genreId} onChange={(e) => setGenreId(e.target.value)} className={selectClass}>
-            <option value="">— Pilih Genre —</option>
+            <option value="">Tanpa genre</option>
             {genres.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
           </select>
           <FieldError errors={errors} field="genre_id" />
         </div>
       </div>
       <div>
-        <label className="block text-sm text-text-secondary mb-1">Tanggal Rilis *</label>
+        <label className="block text-sm text-text-secondary mb-1">Tanggal Rilis</label>
         <input type="date" value={releaseDate} onChange={(e) => setReleaseDate(e.target.value)} className={inputClass} />
         <FieldError errors={errors} field="release_date" />
       </div>
@@ -295,15 +296,16 @@ export default function AdminAlbumsPage() {
                     </td>
                     <td className="px-5 py-3 text-text-primary font-medium">{album.title}</td>
                     <td className="px-5 py-3 text-text-secondary text-sm">{album.artist.name}</td>
-                    <td className="px-5 py-3 text-text-secondary text-sm">{album.genre.name}</td>
-                    <td className="px-5 py-3 font-mono text-sm text-text-secondary">{album.release_date}</td>
+                    <td className="px-5 py-3 text-text-secondary text-sm">{album.genre?.name ?? "—"}</td>
+                    <td className="px-5 py-3 font-mono text-sm text-text-secondary">{album.release_date ?? "—"}</td>
                     <td className="px-5 py-3 text-right">
                       <div className="flex items-center justify-end gap-1">
                         <button onClick={() => openEdit(album)}
                           className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary transition-colors" title="Edit">
                           <Pencil size={16} />
                         </button>
-                        <button onClick={() => handleDelete(album.id)} disabled={deleteLoading === album.id}
+                        <button onClick={() => { setDeleteAlbum(album); setDeleteError(""); }} disabled={deleteLoading === album.id}
+                          aria-label={`Hapus ${album.title}`}
                           className="rounded-lg p-1.5 text-red-400 hover:bg-red-400/10 transition-colors disabled:opacity-50" title="Hapus">
                           {deleteLoading === album.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
                         </button>
@@ -332,6 +334,18 @@ export default function AdminAlbumsPage() {
             </div>
           </form>
         </Modal>
+      )}
+
+      {deleteAlbum && (
+        <ConfirmDialog
+          title="Hapus album"
+          description={`Hapus album “${deleteAlbum.title}”? Lagu yang masih terhubung akan kehilangan relasi album.`}
+          confirmLabel="Hapus Album"
+          busy={deleteLoading === deleteAlbum.id}
+          error={deleteError}
+          onConfirm={handleDelete}
+          onClose={() => { setDeleteAlbum(null); setDeleteError(""); }}
+        />
       )}
     </div>
   );

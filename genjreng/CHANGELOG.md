@@ -1,3 +1,178 @@
+## [Phase 7] - Polish dan Verifikasi Artist Studio Lokal - 2026-08-04
+
+### Ditambahkan
+
+- Feature test auth, ownership, Admin Users, upload, lifecycle file, HTTP Range, dan batas ukuran media.
+- Delete Artist oleh Admin membersihkan image, cover album, audio, dan cover song hasil cascade tanpa menghapus path yang masih direferensikan record lain.
+- Response API konsisten untuk `403`, `409`, `413`, dan validasi `422`.
+- Konfigurasi PHPUnit dikunci ke database terpisah `genjreng_testing`.
+
+### File yang dibuat/diubah
+
+- `tests/Feature/*Studio*Test.php`, `tests/Feature/AdminUserManagementTest.php`, `tests/Feature/AuthArtistOwnershipTest.php`
+- `tests/Feature/ArtistMediaCleanupTest.php`
+- `tests/Feature/SongStreamingRangeTest.php`
+- `app/Exceptions/Handler.php`, `app/Http/Controllers/Api/SongController.php`
+- `phpunit.xml`, `.env.example`, `API.md`, `CHANGELOG.md`, `../README.md`
+
+### Catatan
+
+- Seluruh 40 test dan 185 assertion lulus; file PHP feature lolos syntax dan style check terarah.
+- Terdapat 58 route API tanpa nama route duplikat.
+- Dua migration additive dijalankan pada database utama setelah backup. Data tetap 7 user, 12 artist, 29 album, 177 song, dan 9 genre; mismatch ownership dan track duplikat tetap 0.
+- Audio 102400 KB diterima, 102401 KB ditolak, dan cover 2049 KB ditolak.
+
+---
+
+## [Phase 6] - Upload ke Album dan Dukungan Bulk - 2026-08-04
+
+### Ditambahkan
+
+- Upload lagu ke album milik Artist dengan genre default, cover opsional, dan nomor track kosong berikutnya.
+- Lock album dan pemeriksaan ulang ownership untuk dua upload paralel.
+- Retry per file dapat memakai endpoint yang sama tanpa mengulang file yang berhasil.
+
+### File yang dibuat/diubah
+
+- `app/Http/Controllers/Api/StudioSongController.php`
+- `app/Http/Requests/StoreStudioSongRequest.php`, `app/Http/Requests/UpdateStudioSongRequest.php`
+- `app/Services/Studio/StudioSongService.php`, `app/Services/MediaStorage.php`
+- `config/uploads.php`, `tests/Feature/StudioUploadTest.php`
+
+### Catatan
+
+- Backend tidak menerima `artist_id` dari Artist; album dan Artist selalu diturunkan dari token dan resource milik user.
+
+---
+
+## [Phase 5] - Quick Upload Single - 2026-08-04
+
+### Ditambahkan
+
+- Mode `single` membuat album dan song dalam satu transaction dengan track number 1.
+- Audio disimpan pada disk public, sedangkan cover menjadi cover album agar dapat dipakai sebagai default lagu.
+- Batas upload dipusatkan pada config: audio 100 MB dan cover 2 MB.
+
+### File yang dibuat/diubah
+
+- `app/Http/Controllers/Api/StudioSongController.php`
+- `app/Services/Studio/StudioSongService.php`, `config/uploads.php`
+- Request upload Studio dan request media Admin existing
+
+### Catatan
+
+- Jika penyimpanan atau transaction gagal, file baru dibersihkan dan record parsial tidak ditinggalkan.
+
+---
+
+## [Phase 4] - Endpoint Artist Studio - 2026-08-04
+
+### Ditambahkan
+
+- Dashboard, upsert profil Artist, daftar/detail/CRUD album, dan daftar/detail/CRUD song milik Artist login.
+- Pagination, pencarian, statistik katalog, upload limits, dan onboarding untuk user legacy tanpa Artist.
+- Delete album berisi lagu ditolak dengan status `409` untuk melindungi katalog.
+
+### File yang dibuat/diubah
+
+- `app/Http/Controllers/Api/Studio*Controller.php`
+- `app/Http/Requests/*Studio*Request.php`
+- `app/Http/Resources/StudioAlbumResource.php`
+- `app/Services/Studio/StudioArtistResolver.php`, `routes/api.php`
+
+### Catatan
+
+- Seluruh endpoint Studio memakai `auth:sanctum`, middleware akun aktif, dan Policy ownership.
+
+---
+
+## [Phase 3] - Admin User Management - 2026-08-04
+
+### Ditambahkan
+
+- Endpoint list/detail/update user, activate, deactivate, dan assign Artist legacy.
+- Filter status/mapping, pagination, jumlah album/song, dan daftar Artist yang belum terhubung.
+- Deactivate mencabut seluruh token; admin tidak dapat menonaktifkan dirinya sendiri.
+
+### File yang dibuat/diubah
+
+- `app/Http/Controllers/Api/AdminUserController.php`
+- `app/Http/Requests/AssignArtistRequest.php`, `app/Http/Requests/IndexAdminUsersRequest.php`, `app/Http/Requests/UpdateAdminUserRequest.php`
+- `app/Http/Resources/AdminUserResource.php`, `app/Http/Resources/AdminAvailableArtistResource.php`
+- `routes/api.php`, `tests/Feature/AdminUserManagementTest.php`
+
+### Catatan
+
+- Assignment memakai transaction dan row lock; user maupun Artist yang sudah terhubung ditolak.
+
+---
+
+## [Phase 2] - Policy Ownership Artist - 2026-08-04
+
+### Ditambahkan
+
+- `ArtistPolicy`, `AlbumPolicy`, dan `SongPolicy` dengan override global untuk Admin.
+- Pemeriksaan ownership pada mutasi Artist, Album, dan Song serta konsistensi Artist album-song.
+- Middleware akun aktif pada seluruh endpoint privat existing dan endpoint baru.
+
+### File yang dibuat/diubah
+
+- `app/Policies/ArtistPolicy.php`, `app/Policies/AlbumPolicy.php`, `app/Policies/SongPolicy.php`
+- `app/Providers/AuthServiceProvider.php`, `app/Http/Middleware/EnsureUserIsActive.php`, `app/Http/Kernel.php`
+- Controller dan request Artist/Album/Song, `routes/api.php`
+- `tests/Feature/StudioAuthorizationTest.php`
+
+### Catatan
+
+- Artist A menerima `403` untuk resource Artist B; Admin tetap dapat memakai CRUD musik existing.
+
+---
+
+## [Phase 1] - Relasi User dan Artist - 2026-08-04
+
+### Ditambahkan
+
+- Kolom nullable-unique `artists.user_id` dengan foreign key `nullOnDelete`.
+- Kolom `users.is_active` dengan default `true`, relasi model, dan helper role.
+- Register atomik membuat User dan Artist; auth response memuat Artist dan status aktif.
+- Login user nonaktif ditolak dengan `403`.
+
+### File yang dibuat/diubah
+
+- `database/migrations/2026_08_04_000011_add_user_id_to_artists_table.php`
+- `database/migrations/2026_08_04_000012_add_is_active_to_users_table.php`
+- `app/Models/User.php`, `app/Models/Artist.php`, factory terkait
+- `app/Http/Controllers/Api/AuthController.php`, `app/Http/Resources/AuthUserResource.php`
+- `tests/Feature/AuthArtistOwnershipTest.php`
+
+### Catatan
+
+- Seluruh 12 Artist legacy dipertahankan dengan `user_id=null`; mapping hanya dilakukan manual oleh Admin.
+
+---
+
+## [Phase 0] - Backup dan Baseline Artist Studio - 2026-08-04
+
+### Ditambahkan
+
+- Backup SQL sebelum migration di `storage/app/backups/genjreng_before_artist_studio_2026-08-04.sql`.
+- Database testing MySQL terisolasi untuk seluruh test otomatis.
+- Apache Laragon diselaraskan ke PHP 8.1.10 dan limit upload lokal 100M/110M dengan timeout 300 detik.
+
+### File yang dibuat/diubah
+
+- Konfigurasi Laragon lokal di luar repository (dengan backup konfigurasi sebelum perubahan)
+- `storage/app/backups/genjreng_before_artist_studio_2026-08-04.sql` (diabaikan Git)
+- `phpunit.xml`, `CHANGELOG.md`
+
+### Catatan
+
+- Baseline: 7 user, 12 artist, 29 album, 177 song, dan 9 genre.
+- Baseline backend 11 test/22 assertion lulus; frontend lint dan build lulus sebelum feature work.
+- Tidak ada upgrade PHP/Laravel, deploy, `migrate:fresh`, atau `migrate:refresh`.
+
+---
+
 ## [Repository] - Integrasi Monorepo Lokal - 2026-08-03
 
 ### Ditambahkan

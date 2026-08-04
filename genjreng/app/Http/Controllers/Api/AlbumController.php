@@ -49,6 +49,7 @@ class AlbumController extends Controller
      */
     public function store(StoreAlbumRequest $request): JsonResponse
     {
+        $this->authorize('create', Album::class);
         $data = $request->validated();
 
         if ($request->hasFile('cover_image')) {
@@ -84,6 +85,7 @@ class AlbumController extends Controller
      */
     public function update(UpdateAlbumRequest $request, Album $album): JsonResponse
     {
+        $this->authorize('update', $album);
         $data = $request->validated();
 
         if ($request->hasFile('cover_image')) {
@@ -108,6 +110,7 @@ class AlbumController extends Controller
      */
     public function destroy(Album $album): JsonResponse
     {
+        $this->authorize('delete', $album);
         if ($album->cover_image) {
             Storage::disk('public')->delete($album->cover_image);
         }

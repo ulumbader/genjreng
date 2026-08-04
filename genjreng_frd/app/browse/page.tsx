@@ -6,9 +6,9 @@ interface Album {
   id: number;
   title: string;
   cover_image: string | null;
-  release_date: string;
+  release_date: string | null;
   artist: { id: number; name: string };
-  genre: { id: number; name: string };
+  genre: { id: number; name: string } | null;
 }
 
 interface Genre {

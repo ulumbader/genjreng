@@ -6,24 +6,36 @@ import { api, ApiError } from "@/lib/api";
 /*  Types — based on API.md Auth responses                            */
 /* ------------------------------------------------------------------ */
 
+export interface AuthArtist {
+  id: number;
+  name: string;
+  bio: string | null;
+  image: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface User {
   id: number;
   name: string;
   email: string;
   avatar: string | null;
   role: "user" | "admin";
+  is_active: boolean;
+  artist: AuthArtist | null;
   created_at?: string;
   updated_at?: string;
 }
 
 interface AuthLoginData {
-  user: Pick<User, "id" | "name" | "email" | "role">;
+  user: User;
   token: string;
 }
 
 interface AuthState {
   token: string | null;
   user: User | null;
+  hasHydrated: boolean;
 
   /** POST /auth/login */
   login: (email: string, password: string) => Promise<void>;
@@ -40,21 +52,35 @@ interface AuthState {
   fetchMe: () => Promise<void>;
   /** Clear local state without calling API */
   clearSession: () => void;
+  /** Internal hydration marker used by protected route hooks. */
+  setHasHydrated: (value: boolean) => void;
 }
 
 export { ApiError };
+
+function normalizeUser(
+  user: Partial<User> & Pick<User, "id" | "name" | "email" | "role">,
+): User {
+  return {
+    ...user,
+    avatar: user.avatar ?? null,
+    is_active: user.is_active ?? true,
+    artist: user.artist ?? null,
+  };
+}
 
 /**
  * Zustand auth store.
  * Persisted to localStorage under key "genjreng-auth".
  *
- * Token is stored here and read by lib/api.ts getToken() for every request.
+ * Token is stored here and read by lib/api.ts getStoredToken() for every request.
  */
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
       token: null,
       user: null,
+      hasHydrated: false,
 
       login: async (email, password) => {
         const data = await api<AuthLoginData>("/auth/login", {
@@ -62,7 +88,7 @@ export const useAuthStore = create<AuthState>()(
           body: { email, password },
           noAuth: true,
         });
-        set({ token: data.token, user: { ...data.user, avatar: null } });
+        set({ token: data.token, user: normalizeUser(data.user) });
       },
 
       register: async (name, email, password, passwordConfirmation) => {
@@ -76,7 +102,7 @@ export const useAuthStore = create<AuthState>()(
           },
           noAuth: true,
         });
-        set({ token: data.token, user: { ...data.user, avatar: null } });
+        set({ token: data.token, user: normalizeUser(data.user) });
       },
 
       logout: async () => {
@@ -93,18 +119,33 @@ export const useAuthStore = create<AuthState>()(
         if (!token) return;
         try {
           const user = await api<User>("/auth/me");
-          set({ user });
-        } catch {
-          // Token likely invalid — clear session
-          set({ token: null, user: null });
+          set({ user: normalizeUser(user) });
+        } catch (error) {
+          // Only an authentication failure invalidates the local session.
+          if (error instanceof ApiError && error.status === 401) {
+            set({ token: null, user: null });
+            return;
+          }
+          throw error;
         }
       },
 
       clearSession: () => set({ token: null, user: null }),
+      setHasHydrated: (value) => set({ hasHydrated: value }),
     }),
     {
       name: "genjreng-auth",
       partialize: (state) => ({ token: state.token, user: state.user }),
+      merge: (persisted, current) => {
+        const stored = persisted as Partial<AuthState>;
+        return {
+          ...current,
+          ...stored,
+          user: stored.user ? normalizeUser(stored.user) : null,
+          hasHydrated: false,
+        };
+      },
+      onRehydrateStorage: () => (state) => state?.setHasHydrated(true),
     },
   ),
 );

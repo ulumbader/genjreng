@@ -1,689 +1,1031 @@
-# IMPLEMENTATION PLAN — Genjreng Local Artist Studio
+# IMPLEMENTATION PLAN - Personalisasi Rekomendasi Musik Beranda Genjreng
 
-- Status: Draft siap dikerjakan
-- Lingkungan: localhost dengan Laragon
+- Status: Rencana baru, belum diimplementasikan
+- Tanggal penyusunan: 2026-08-04
+- Lingkungan target: localhost Laragon
 - Frontend: Next.js di folder genjreng_frd
 - Backend: Laravel di folder genjreng
 - Backend URL lokal: http://localhost:8001
 - Frontend URL lokal: http://localhost:3000
+- Algoritma MVP: hybrid content-based recommendation dari implicit feedback
+- Versi algoritma awal: hybrid-content-v1
+
+Dokumen ini menggantikan plan Artist Studio yang sudah selesai. Perubahan pada plan ini hanya menambahkan personalisasi rekomendasi beranda; fitur Artist Studio, Admin, upload, autentikasi, player, likes, playlist, dan history yang sudah ada tidak boleh diregresikan.
 
 ---
 
-## 1. Batasan utama
+## 1. Kondisi aplikasi saat ini
 
-Plan ini khusus untuk pengembangan fitur di localhost.
+Beranda sekarang bersifat global dan sama untuk semua pengunjung:
 
-Yang tetap dipakai:
+- Genre diambil dari GET /api/v1/genres.
+- Artist diambil dari GET /api/v1/artists.
+- Album terbaru diambil dari GET /api/v1/albums?sort=release_date.
+- Quick Play diambil dari GET /api/v1/songs?sort=play_count&per_page=10.
+- app/page.tsx adalah Server Component publik.
 
-- PHP 8.1.10.
-- Laravel 10.50.2.
-- MySQL Laragon.
-- Apache Laragon.
-- Laravel Sanctum bearer token seperti sekarang.
-- Token frontend di localStorage seperti sekarang.
-- Storage lokal Laravel pada storage/app/public.
-- API tetap memakai prefix /api/v1.
-- Struktur albums dan songs yang sudah ada.
+Data yang sudah dapat dipakai sebagai sinyal personalisasi:
 
-Yang tidak dikerjakan sekarang:
+- likes: pilihan eksplisit user terhadap lagu.
+- playlist_song: lagu yang sengaja dimasukkan user ke playlist.
+- play_history: riwayat qualified play per user.
+- songs.play_count: popularitas global.
+- song, album, artist, dan genre: metadata content-based.
+- created_at dan release_date: sinyal kebaruan.
 
-- Deploy atau publish website ke internet.
-- Upgrade PHP atau Laravel.
-- Migrasi ke cloud, Docker, object storage, CDN, Redis, atau queue worker.
-- FFmpeg, transcoding, malware scanner, HLS, atau pipeline media yang rumit.
-- Perubahan autentikasi menjadi cookie SPA.
-- API v2.
-- Pembayaran, royalti, subscription, atau fitur label.
+Player saat ini baru mencatat play setelah lagu benar-benar didengar melewati ambang:
 
-Peringatan:
+- Minimum 1 detik.
+- Maksimum 10 detik.
+- Untuk lagu pendek, maksimal setengah durasi lagu.
 
-- Karena versi dan dependency saat ini sengaja dipertahankan, aplikasi hanya digunakan di localhost.
-- Jangan membuka Laragon ke internet, port forwarding, public tunnel, atau hosting sebelum security review dilakukan.
-- Jangan menjalankan migrate:fresh atau migrate:refresh karena data lokal existing harus dipertahankan.
+Karena itu, play_history lebih layak dipakai daripada sekadar klik tombol play.
 
----
+Keterbatasan data sekarang:
 
-## 2. Tujuan pengembangan lokal
-
-Target fitur:
-
-1. User berfungsi sebagai Artist.
-2. Artist dapat mengelola profil artist miliknya.
-3. Artist dapat membuat dan mengelola album miliknya.
-4. Artist dapat mengunggah, mengedit, dan menghapus musik miliknya.
-5. Artist tidak dapat mengubah album atau musik milik artist lain.
-6. Admin dapat mengelola seluruh user, artist, album, genre, dan musik.
-7. Flow upload musik lebih ringkas dan ramah pengguna.
-8. Semua fitur dapat diuji melalui localhost tanpa deployment.
+- Interaksi user masih jarang dan terkonsentrasi pada sedikit akun.
+- Belum ada sinyal dislike atau hide.
+- Unlike menghapus like; tindakan itu belum tersimpan sebagai feedback negatif.
+- Belum ada completion ratio atau skip reason di backend.
+- Genre dan album dapat bernilai null pada data tertentu.
+- Bearer token disimpan di localStorage sehingga Server Component tidak dapat langsung melakukan request privat atas nama user.
+- Collaborative filtering belum layak dijadikan algoritma utama karena overlap interaksi antar-user masih terlalu kecil.
 
 ---
 
-## 3. Keputusan role
+## 2. Tujuan
 
-Untuk menghindari perubahan enum database yang tidak perlu:
+Target utama:
 
-- Nilai role user di database tetap user.
-- Di UI, role user ditampilkan sebagai Artist.
-- User dengan role user mendapatkan akses Artist Studio.
-- User dengan role admin mendapatkan akses Admin Console dan seluruh konten.
+1. User login mendapatkan daftar lagu yang dipengaruhi likes, playlist, dan riwayat dengarnya sendiri.
+2. User dengan selera berbeda mendapatkan ranking rekomendasi yang berbeda.
+3. User baru tetap mendapatkan rekomendasi cold-start yang relevan, beragam, dan stabil.
+4. Guest tetap dapat membuka beranda dengan konten populer yang sekarang.
+5. Kegagalan endpoint rekomendasi tidak membuat genre, album, artist, atau playback di beranda ikut gagal.
+6. Rekomendasi dapat dijelaskan dengan alasan singkat tanpa memperlihatkan skor internal atau data sensitif.
+7. Hasil tidak monoton pada satu artist, album, atau genre.
+8. Implementasi berjalan pada Laravel dan MySQL yang sekarang tanpa layanan AI eksternal.
 
-Helper backend yang disarankan:
+Catatan:
 
-- User::isArtist() mengembalikan role === user.
-- User::isAdmin() mengembalikan role === admin.
-
-Tipe frontend tetap dapat memakai nilai user dan admin, tetapi label yang terlihat pengguna adalah Artist dan Admin.
-
-Jika aplikasi nanti benar-benar akan dipublikasikan, penggantian nilai database user menjadi artist dapat direncanakan terpisah.
+- Personalisasi berarti ranking mengikuti profil user.
+- Dua user dengan profil yang sangat mirip tetap boleh memperoleh banyak lagu yang sama.
+- Sedikit deterministic exploration dipakai agar urutan tidak sepenuhnya identik dan katalog baru tetap mendapat kesempatan.
 
 ---
 
-## 4. Ownership User dan Artist
+## 3. Ruang lingkup MVP
 
-Masalah saat ini:
+Yang dikerjakan:
 
-- users dan artists belum memiliki relasi.
-- Terdapat 6 user biasa dan 12 artist.
-- Album dan song sudah mempunyai artist_id.
-- Seluruh 177 song existing mempunyai album dan artist album yang konsisten.
+- Satu endpoint rekomendasi privat untuk beranda.
+- Pembentukan taste profile dari likes, playlist, dan qualified play.
+- Hybrid scoring content affinity, popularity, freshness, dan exploration.
+- Cold-start untuk user tanpa cukup interaksi.
+- Diversity re-ranking dan deduplikasi.
+- Cache terisolasi per user beserta invalidasi.
+- Client island rekomendasi pada beranda.
+- Loading, empty, fallback, error, logout, dan pergantian akun.
+- Alasan rekomendasi yang aman untuk ditampilkan.
+- Unit test, feature test, frontend test, dan smoke test.
+- Dokumentasi API dan changelog.
 
-Perubahan database minimum:
+Yang tidak dikerjakan pada MVP:
 
-### Migration baru untuk artists
+- Machine learning service terpisah.
+- Python recommendation server.
+- Vector database atau audio embedding.
+- Collaborative filtering, matrix factorization, ALS, atau BPR.
+- Redis, queue worker, cron training, atau data warehouse.
+- Rekomendasi berbasis lirik atau analisis file audio.
+- Iklan, sponsored ranking, pembayaran, atau deployment.
+- Perubahan Sanctum bearer token menjadi cookie.
+- Dislike, hide song, atau block artist.
+- A/B testing dan telemetry impression tingkat produksi.
 
-Tambahkan kolom:
+---
 
-- user_id nullable.
-- Foreign key ke users.
-- Unique index pada user_id.
+## 4. Keputusan algoritma
+
+Nama algoritma MVP:
+
+**Hybrid content-based recommender dengan implicit feedback, popularity/freshness blend, deterministic exploration, dan diversity re-ranking.**
+
+Algoritma ini dipilih karena:
+
+- Metadata genre, artist, dan album sudah tersedia.
+- Likes, playlist, dan qualified play sudah tersedia per user.
+- Dapat dibuat deterministik dan mudah diuji.
+- Tidak memerlukan jumlah user besar.
+- Bobot dapat diubah melalui config tanpa mengubah controller.
+- Alasan rekomendasi dapat dijelaskan secara sederhana.
+
+Collaborative filtering sengaja ditunda. Pada data yang sparse, collaborative filtering cenderung menghasilkan fallback populer yang sama, rekomendasi kosong, atau korelasi palsu.
+
+---
+
+## 5. Pembentukan taste profile
+
+### 5.1 Bobot sinyal awal
+
+Bobot default disimpan di config/recommendations.php:
+
+| Sinyal | Bobot dasar | Makna |
+|---|---:|---|
+| Like | 5.0 | Preferensi eksplisit terkuat |
+| Tambah ke playlist | 3.0 | Niat menyimpan dan mendengar ulang |
+| Qualified play | 1.0 | Preferensi implisit |
 
 Aturan:
 
-- Satu user hanya memiliki satu profil artist.
-- Satu artist maksimal dimiliki satu user.
-- Artist legacy boleh memiliki user_id null dan tetap dikelola admin.
-- Migration lama tidak diedit.
+- Satu lagu dapat menyumbang ke genre, artist, dan album.
+- Repeated play diperhitungkan secara logaritmik atau dibatasi agar satu lagu tidak mendominasi profil.
+- Kontribusi qualified play per lagu dibatasi setara maksimum lima play penuh.
+- Unlike menghilangkan kontribusi like setelah cache diinvalidasi, tetapi tidak dihitung sebagai dislike.
+- Reorder playlist tidak mengubah bobot; add dan remove playlist mengubah bobot.
+- Lagu milik artist user sendiri tidak otomatis dikeluarkan. Jika didengar atau disukai, lagu itu diperlakukan seperti lagu lain.
 
-### Migration baru untuk users
+### 5.2 Time decay
 
-Tambahkan:
+Interaksi baru lebih kuat daripada interaksi lama.
 
-- is_active boolean dengan default true.
+Rumus awal:
 
-Kegunaan:
+    decay = 2 ^ (-age_in_days / 30)
 
-- Admin dapat menonaktifkan user tanpa menghapus data.
-- User nonaktif tidak dapat login atau memakai endpoint privat.
+Artinya bobot qualified play berkurang setengah setiap 30 hari.
 
-### Relasi model
+Untuk sinyal eksplisit:
 
-User:
+- Like dan playlist memakai decay yang sama dengan floor 0,35.
+- Preferensi eksplisit lama tidak hilang seluruhnya.
+- Qualified play tidak memakai floor agar kebiasaan dengar lama dapat memudar.
 
-- hasOne Artist.
+Semua angka berada di config agar tuning tidak memerlukan perubahan algoritma.
 
-Artist:
+### 5.3 Dimensi profil
 
-- belongsTo User.
-- hasMany Album.
-- hasMany Song.
+TasteProfileBuilder menghasilkan:
 
-Album dan Song tetap menggunakan artist_id yang sudah ada.
+- genre_affinity[genre_id]
+- artist_affinity[artist_id]
+- album_affinity[album_id]
+- interacted_song_ids
+- recently_played_song_ids beserta waktu terakhir
+- distinct_signal_song_count
+- top_genre
+- top_artist
+- profile_confidence
 
----
+Nilai setiap dimensi dinormalisasi ke rentang 0 sampai 1 berdasarkan nilai tertinggi dalam profil user.
 
-## 5. Mapping data existing
+Fallback genre:
 
-Karena jumlah user dan artist tidak sama, mapping tidak dilakukan otomatis berdasarkan nama.
+1. Gunakan genre lagu jika ada.
+2. Jika genre lagu null, gunakan genre album jika ada.
+3. Jika keduanya null, lagu tidak mendapat genre affinity tetapi tetap dapat dinilai lewat artist, album, popularity, freshness, dan exploration.
 
-Langkah:
+Semua relasi album dan genre wajib nullable-safe.
 
-1. Backup database genjreng melalui Laragon atau mysqldump.
-2. Jalankan migration penambahan user_id dan is_active.
-3. Buat halaman Admin “Hubungkan User ke Artist”.
-4. Admin memilih satu user dan satu artist dari dropdown.
-5. Backend menolak jika user atau artist sudah terhubung.
-6. User yang belum terhubung diarahkan ke onboarding sederhana.
-7. Onboarding membuat profil artist baru memakai nama user sebagai nilai awal.
-8. Artist tanpa user tetap terlihat dan dikelola Admin.
+### 5.4 Confidence
 
-Jangan menghapus 12 artist existing ketika melakukan mapping.
+Profil belum dianggap penuh hanya karena mempunyai satu interaksi.
 
----
+Rumus awal:
 
-## 6. Otorisasi backend
+    profile_confidence = min(1, distinct_signal_song_count / 5)
 
-Middleware admin saja tidak cukup untuk ownership. Tambahkan Laravel Policy.
+Interpretasi:
 
-### ArtistPolicy
-
-- view dan update: user memiliki artist tersebut atau user adalah admin.
-- create: user belum memiliki artist atau user adalah admin.
-- delete: hanya admin pada tahap lokal ini.
-
-### AlbumPolicy
-
-- create: user mempunyai profil artist aktif atau user adalah admin.
-- update dan delete: album.artist.user_id sama dengan user.id atau user adalah admin.
-
-### SongPolicy
-
-- create: user mempunyai profil artist aktif atau user adalah admin.
-- update dan delete: song.artist.user_id sama dengan user.id atau user adalah admin.
-
-### Admin override
-
-Gunakan Gate before:
-
-- Jika user adalah admin, izinkan Policy untuk artist, album, dan song.
-
-### Aturan controller
-
-- Setiap store, update, dan destroy wajib memanggil authorize.
-- Artist tidak boleh mengirim artist_id bebas.
-- Untuk request Artist, backend mengambil artist_id dari request user yang sedang login.
-- Untuk request Admin, artist_id dapat dipilih dari form admin.
-- Saat membuat atau mengubah song, backend memastikan artist song sama dengan artist album.
-- Jangan hanya mengandalkan artist_id yang dikirim frontend.
+- 0 interaksi: cold-start penuh.
+- 1 sampai 4 lagu berbeda: campuran personal dan cold-start.
+- 5 atau lebih lagu berbeda: personalisasi penuh.
 
 ---
 
-## 7. Route API lokal
+## 6. Candidate generation
 
-API tetap /api/v1.
+Ranker tidak boleh selalu mengambil seluruh katalog ketika data nanti membesar.
 
-### Auth
+CandidateProvider membuat union kandidat dari:
 
-Endpoint existing tetap digunakan:
+1. Lagu dalam genre dengan affinity tertinggi.
+2. Lagu dari artist dengan affinity tertinggi.
+3. Lagu dari album dengan affinity tertinggi.
+4. Lagu populer global.
+5. Lagu atau rilis baru.
+6. Sampel exploration deterministik.
 
-- POST /api/v1/auth/register
-- POST /api/v1/auth/login
-- POST /api/v1/auth/logout
-- GET /api/v1/auth/me
+Konfigurasi awal:
 
-Perubahan:
+- Maksimum candidate pool: 500 lagu.
+- Jika katalog lebih kecil dari 500, seluruh lagu yang valid boleh menjadi kandidat.
+- Hanya lagu yang masih ada dan mempunyai file_path valid yang dipakai.
+- Kandidat di-load dengan artist, album, dan genre untuk mencegah N+1 query.
+- ID kandidat dideduplikasi sebelum scoring.
 
-- Register membuat User dan Artist dalam satu database transaction.
-- Login menolak user dengan is_active false.
-- Response auth/me menyertakan profil artist jika tersedia.
+Exploration tidak memakai random baru setiap render. Nilainya berasal dari hash stabil:
 
-### Artist Studio
+    user_id + song_id + tanggal_lokal + algorithm_version
 
-Tambahkan:
+Dengan demikian:
 
-- GET /api/v1/studio/dashboard
-- GET /api/v1/studio/profile
-- PATCH /api/v1/studio/profile
-- GET /api/v1/studio/albums
-- POST /api/v1/studio/albums
-- GET /api/v1/studio/albums/{album}
-- PATCH /api/v1/studio/albums/{album}
-- DELETE /api/v1/studio/albums/{album}
-- GET /api/v1/studio/songs
-- POST /api/v1/studio/songs
-- GET /api/v1/studio/songs/{song}
-- PATCH /api/v1/studio/songs/{song}
-- DELETE /api/v1/studio/songs/{song}
+- Hasil stabil pada hari yang sama.
+- User berbeda dapat memperoleh exploration order berbeda.
+- Test dapat memakai tanggal yang dibekukan.
 
-Semua route memakai auth:sanctum dan Policy.
+---
 
-Endpoint Studio hanya mengembalikan data milik artist login.
+## 7. Scoring lagu
 
-### Admin User Management
+### 7.1 Personalized score
 
-Tambahkan:
+Setiap kandidat memperoleh komponen 0 sampai 1:
 
-- GET /api/v1/admin/users
-- GET /api/v1/admin/users/{user}
-- PATCH /api/v1/admin/users/{user}
-- POST /api/v1/admin/users/{user}/activate
-- POST /api/v1/admin/users/{user}/deactivate
-- POST /api/v1/admin/users/{user}/assign-artist
+- G: genre affinity.
+- A: artist affinity.
+- B: album affinity.
+- P: popularity global yang dinormalisasi dengan log1p(play_count).
+- F: freshness dari release_date, fallback ke created_at.
+- E: deterministic exploration.
 
-Semua route memakai auth:sanctum dan middleware admin.
+Rumus awal:
 
-Admin tidak mengubah password user secara langsung.
+    personalized_score =
+        0.40 * G +
+        0.30 * A +
+        0.10 * B +
+        0.10 * P +
+        0.05 * F +
+        0.05 * E
 
-### Admin Musik
+Popularity hanya 10 persen agar lagu populer tidak terus memperbesar keunggulannya sendiri.
 
-CRUD admin existing tetap dipakai:
+### 7.2 Cold-start score
+
+Untuk user tanpa sinyal:
+
+    cold_start_score =
+        0.55 * P +
+        0.30 * F +
+        0.15 * E
+
+Cold-start tetap menggunakan seed user agar susunan discovery dapat berbeda, tetapi kualitas dasar tetap dijaga oleh popularity dan freshness.
+
+### 7.3 Sparse-profile blend
+
+Untuk profil tipis:
+
+    blended_score =
+        profile_confidence * personalized_score +
+        (1 - profile_confidence) * cold_start_score
+
+### 7.4 Recent-play penalty
+
+Lagu tidak selalu dikeluarkan setelah pernah diputar, tetapi diturunkan sementara:
+
+| Terakhir diputar | Penalti awal |
+|---|---:|
+| Kurang dari atau sama dengan 24 jam | 0.30 |
+| Lebih dari 24 jam sampai 7 hari | 0.15 |
+| Lebih dari 7 sampai 30 hari | 0.05 |
+| Lebih dari 30 hari atau belum pernah | 0 |
+
+Final score:
+
+    final_score = max(0, blended_score - recent_play_penalty)
+
+### 7.5 Recommendation reason
+
+Reason dipilih dari faktor personal terkuat, bukan dari skor total mentah.
+
+Reason code yang diizinkan:
+
+- genre_affinity
+- artist_affinity
+- album_affinity
+- liked_music
+- playlist_affinity
+- popular_now
+- new_release
+- discovery
+
+Contoh label:
+
+- Karena kamu sering mendengarkan Indie.
+- Karena kamu menyukai Efek Rumah Kaca.
+- Terinspirasi dari playlist kamu.
+- Pilihan populer untuk memulai.
+- Coba sesuatu yang baru.
+
+API tidak mengirim:
+
+- Nilai skor.
+- Jumlah play pribadi.
+- Isi histori mentah.
+- Preferensi user lain.
+
+---
+
+## 8. Diversity re-ranking
+
+Setelah sorting berdasarkan final score, lakukan greedy diversity re-ranking.
+
+Aturan awal per section:
+
+- Maksimum 2 lagu dari artist yang sama.
+- Maksimum 3 lagu dari genre yang sama.
+- Jangan menempatkan dua lagu dari album yang sama secara berurutan.
+- Jangan mengulang song_id dalam section yang sama.
+- Jangan mengulang song_id antar-section pada response yang sama.
+
+Jika katalog tidak cukup, aturan dilonggarkan secara terurut:
+
+1. Longgarkan larangan album berurutan.
+2. Longgarkan batas genre.
+3. Longgarkan batas artist.
+4. Deduplikasi song_id tidak pernah dilonggarkan.
+
+Bagian discovery memprioritaskan artist yang belum sering didengar, tetapi tidak memaksa lagu yang sangat tidak relevan.
+
+---
+
+## 9. Struktur section beranda
+
+### Guest
+
+Tidak memanggil endpoint privat.
+
+Tetap menampilkan:
 
 - Genre.
+- Sedang Populer, menggantikan label Quick Play bila komponen direfaktor.
+- Album Terbaru.
 - Artist.
-- Album.
-- Song.
 
-Controller memakai Policy supaya Admin tetap dapat mengelola semua konten.
+### User login dengan profil cukup
 
----
+Urutan:
 
-## 8. Flow upload musik yang mudah
+1. Dibuat Untukmu - 12 lagu dengan blended score tertinggi.
+2. Karena Kamu Suka ... - 10 lagu berdasarkan top genre atau top artist.
+3. Temukan Musik Baru - 10 lagu discovery dengan artist diversity lebih kuat.
+4. Album Terbaru.
+5. Artist.
 
-### Prinsip
+### User login dengan profil tipis
 
-- Artist tidak memilih Artist dari dropdown.
-- Nama Artist diambil otomatis dari akun login.
-- Artist memilih file audio lebih dulu.
-- Duration dibaca otomatis oleh browser seperti implementasi sekarang.
-- Track number disarankan otomatis.
-- Cover album dipakai sebagai default cover lagu.
-- Field lanjutan disembunyikan agar form tidak terasa penuh.
-- Upload tetap memakai multipart/form-data ke Laravel lokal.
+- Judul utama: Pilihan Untukmu.
+- Hasil merupakan sparse-profile blend.
+- Subtitle menjelaskan bahwa rekomendasi akan membaik setelah user mendengar atau menyukai lebih banyak lagu.
 
-### Halaman Upload Musik
+### User baru
 
-Route frontend:
+- Judul utama: Pilihan untuk Memulai.
+- Strategi cold_start.
+- Tidak ditampilkan sebagai error.
+- Genre, album, dan artist global tetap tersedia.
 
-- /studio/upload
-
-Pilihan awal:
-
-- Upload Single.
-- Tambah Musik ke Album.
-
-### Flow Upload Single
-
-1. Artist memilih atau drop file audio.
-2. Judul awal diambil dari nama file dan dapat diedit.
-3. Duration dibaca otomatis.
-4. Artist memilih genre.
-5. Artist mengunggah cover.
-6. Sistem membuat album bertipe single secara internal dengan judul yang sama.
-7. Track number otomatis menjadi 1.
-8. Artist menekan Simpan.
-9. UI menampilkan progress upload.
-10. Setelah berhasil, tampilkan tombol Lihat Lagu dan Upload Lagi.
-
-Field yang terlihat:
-
-- File audio.
-- Judul.
-- Genre.
-- Cover.
-
-Field yang tidak perlu ditanyakan:
-
-- Artist.
-- Duration manual.
-- Track number.
-- Album.
-
-### Flow Tambah Musik ke Album
-
-1. Artist memilih album miliknya.
-2. Artist memilih atau drop file audio.
-3. Judul diambil dari nama file.
-4. Track number otomatis memakai nomor kosong berikutnya.
-5. Genre otomatis mengikuti album dan dapat diubah melalui Pengaturan Lanjutan.
-6. Cover lagu bersifat opsional; default memakai cover album.
-7. Artist menekan Simpan.
-
-Field utama:
-
-- Album.
-- File audio.
-- Judul.
-
-Pengaturan Lanjutan:
-
-- Genre override.
-- Track number manual.
-- Cover lagu khusus.
-
-### Upload banyak lagu
-
-Bulk upload dikerjakan setelah single upload stabil:
-
-1. Artist memilih album.
-2. Artist drop beberapa file.
-3. UI membuat daftar judul dari nama file.
-4. Track number mengikuti urutan daftar.
-5. Artist dapat reorder.
-6. File diunggah satu per satu atau maksimal dua sekaligus.
-7. Jika satu file gagal, hanya file tersebut yang diulang.
-
-Bulk upload tidak menjadi blocker untuk tahap pertama.
+Section yang tidak dapat diisi tidak boleh menghasilkan container kosong. Backend boleh menghilangkan section tersebut, dan frontend memakai popular fallback bila semua section kosong.
 
 ---
 
-## 9. Progress upload lokal
+## 10. Desain backend
 
-Fetch biasa tidak menyediakan progress upload yang mudah. Buat helper khusus:
+### 10.1 File yang disarankan
 
-- lib/upload.ts
-- Menggunakan XMLHttpRequest.
-- Mengirim Authorization Bearer token.
-- Mengirim FormData.
-- Menyediakan callback progress.
-- Mendukung cancel.
-- Mengubah error API menjadi ApiError yang sama dengan lib/api.ts.
+- config/recommendations.php
+- app/Services/Recommendations/TasteProfileBuilder.php
+- app/Services/Recommendations/CandidateProvider.php
+- app/Services/Recommendations/SongRanker.php
+- app/Services/Recommendations/DiversityReranker.php
+- app/Services/Recommendations/HomeRecommendationService.php
+- app/Http/Controllers/Api/RecommendationController.php
+- app/Http/Resources/RecommendationItemResource.php
+- app/Http/Resources/HomeRecommendationResource.php
+- tests/Unit/Recommendations/*
+- tests/Feature/HomeRecommendationTest.php
 
-UI progress:
+Controller harus tipis:
 
-- Nama file.
-- Persentase.
-- Ukuran yang sudah terkirim.
-- Status Mengunggah, Berhasil, atau Gagal.
-- Tombol Batal selama upload.
-- Tombol Coba Lagi ketika gagal.
+1. Ambil user dari request terautentikasi.
+2. Panggil HomeRecommendationService.
+3. Kembalikan Resource.
 
-Jangan menutup modal atau menghapus form ketika upload gagal.
+Controller tidak boleh berisi query scoring atau bobot hard-coded.
 
----
+### 10.2 Route
 
-## 10. Konfigurasi upload Laragon
+Tambahkan di group auth:sanctum dan middleware active:
 
-Ukuran maksimum backend saat ini 20 MB. Untuk development musik lokal, target awal dapat dinaikkan menjadi 100 MB per file.
+    GET /api/v1/recommendations/home
 
-Periksa konfigurasi PHP Laragon:
+Aturan:
 
-- upload_max_filesize = 100M
-- post_max_size = 110M
-- max_execution_time = 300
-- max_input_time = 300
+- Tidak menerima user_id dari query atau body.
+- Selalu memakai request->user().
+- Dapat diakses user dan admin yang aktif.
+- Guest mendapat 401 bila memanggil langsung.
+- Beranda guest tidak memanggil route ini.
+- Terapkan rate limit yang wajar, misalnya 60 request per menit per user.
 
-Setelah mengubah php.ini:
+### 10.3 Feature flag
 
-1. Restart Apache dari Laragon.
-2. Pastikan phpinfo atau php --ini memakai file yang benar.
-3. Samakan validasi Laravel max dengan limit PHP.
+config/recommendations.php membaca:
 
-Validasi file backend:
+- RECOMMENDATIONS_ENABLED
+- RECOMMENDATIONS_ALGORITHM_VERSION
+- RECOMMENDATIONS_CACHE_TTL
+- Bobot dan limit yang mempunyai default aman.
 
-- MP3, WAV, atau OGG seperti dukungan saat ini.
-- Maksimum 100 MB.
-- Cover JPEG, PNG, GIF, atau WebP.
-- Cover maksimum 2 MB seperti sekarang.
+Jika feature flag mati:
 
-Semua nilai limit disimpan dalam config agar frontend dan backend dapat menampilkan pesan yang sama.
+- Endpoint mengembalikan strategy popular_fallback dengan kontrak response yang sama.
+- Frontend tetap berfungsi tanpa deploy ulang.
 
----
+Jangan membaca env langsung dari service atau controller.
 
-## 11. Struktur frontend
+### 10.4 Database
 
-### Navigasi Artist
+MVP tidak membutuhkan tabel taste profile atau model training.
 
-Untuk role user, tampilkan menu:
+Sebelum menambah index:
 
-- Artist Studio.
-- Upload Musik.
-- Album Saya.
-- Musik Saya.
-- Profil Artist.
+1. Jalankan EXPLAIN pada query profile dan kandidat.
+2. Inventarisasi index yang sudah ada.
+3. Tambahkan hanya index yang benar-benar dibutuhkan melalui migration additive baru.
 
-Route:
+Index kandidat yang perlu dievaluasi:
 
-- /studio
-- /studio/upload
-- /studio/albums
-- /studio/albums/{id}
-- /studio/songs
-- /studio/profile
+- play_history(user_id, played_at)
+- play_history(user_id, song_id, played_at)
+- likes(user_id, created_at)
 
-### Navigasi Admin
+Aturan database:
 
-Pertahankan route admin existing dan tambahkan:
-
-- /admin/users
-- /admin/users/{id}
-
-Menu Admin:
-
-- Dashboard.
-- Users.
-- Genres.
-- Artists.
-- Albums.
-- Songs.
-
-### Komponen yang disarankan
-
-- StudioDashboard.
-- QuickMusicUpload.
-- AudioDropzone.
-- UploadProgress.
-- AlbumPicker.
-- CreateAlbumInline.
-- SongAdvancedFields.
-- MyAlbumsTable.
-- MySongsTable.
-- UserManagementTable.
-- AssignArtistModal.
-
-Jangan menambahkan seluruh flow baru ke app/admin/songs/page.tsx yang sudah besar. Pecah komponen upload ke folder components/studio.
+- Jangan mengedit migration lama.
+- Jangan memakai migrate:fresh atau migrate:refresh.
+- Backup sebelum migration additive.
+- Jalankan test pada genjreng_testing, bukan database utama.
 
 ---
 
-## 12. UX yang wajib
+## 11. Kontrak API
 
-- Mobile dan desktop tetap dapat digunakan.
-- File dapat dipilih dengan tombol maupun drag-and-drop.
-- Label menjelaskan format dan ukuran maksimum sebelum upload.
-- Tombol Simpan disabled selama metadata audio masih dibaca.
-- Loading, error, empty, dan success state tersedia.
-- Error validasi muncul dekat field.
-- Tidak memakai alert untuk error form.
-- Konfirmasi delete menyebut nama album atau lagu.
-- Upload progress tidak hanya memakai warna.
-- Keyboard dapat mencapai seluruh input dan tombol.
-- Artist tidak melihat ID database yang tidak berguna.
-- Setelah upload sukses, halaman tidak kehilangan konteks album yang dipilih.
+### GET /api/v1/recommendations/home
 
----
+Auth: Sanctum bearer token.
 
-## 13. Tahapan implementasi
+Contoh response 200:
 
-### Phase 0 — Backup dan pemeriksaan lokal
+    {
+      "success": true,
+      "message": "Rekomendasi beranda berhasil diambil.",
+      "data": {
+        "request_id": "8c40e8bc-0cf8-4ed3-a624-7859b765e6ee",
+        "strategy": "personalized",
+        "algorithm_version": "hybrid-content-v1",
+        "generated_at": "2026-08-04T08:00:00.000000Z",
+        "sections": [
+          {
+            "key": "for_you",
+            "title": "Dibuat Untukmu",
+            "subtitle": "Pilihan berdasarkan musik yang kamu dengarkan.",
+            "items": [
+              {
+                "song": {
+                  "id": 12,
+                  "title": "Contoh Lagu",
+                  "duration": 240,
+                  "track_number": 1,
+                  "play_count": 14,
+                  "stream_url": "http://localhost:8001/api/v1/songs/12/stream",
+                  "cover_image": null,
+                  "artist": {
+                    "id": 3,
+                    "name": "Contoh Artist"
+                  },
+                  "album": null,
+                  "genre": {
+                    "id": 2,
+                    "name": "Indie"
+                  }
+                },
+                "reason": {
+                  "code": "genre_affinity",
+                  "label": "Karena kamu sering mendengarkan Indie."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
 
-- Backup database genjreng.
-- Catat jumlah user, artist, album, dan song.
-- Pastikan frontend build dan backend test existing tetap lulus.
-- Jangan mengubah versi PHP, Laravel, atau package.
+Nilai strategy:
 
-Definition of done:
+- personalized
+- sparse_profile
+- cold_start
+- popular_fallback
 
-- Backup tersedia.
-- Localhost frontend dan backend berjalan.
-- Baseline test tercatat.
+Aturan response:
 
-### Phase 1 — Relasi User dan Artist
+- Shape song memakai field lengkap dan nullable-safe seperti SongResource.
+- Score internal tidak dikirim.
+- request_id dipakai untuk log korelasi dan kesiapan telemetry berikutnya.
+- Section key stabil; title dan subtitle dapat diterjemahkan di frontend bila kelak diperlukan.
+- Cold-start dan popular fallback tetap response 200.
 
-- Migration artists.user_id.
-- Migration users.is_active.
-- Relasi model User dan Artist.
-- Register membuat profil Artist.
-- Auth me mengembalikan artist.
-- Login menolak user nonaktif.
-- Mapping user existing melalui Admin.
+Error mengikuti kontrak API existing:
 
-Definition of done:
+- 401 untuk token tidak ada atau tidak valid.
+- 403 untuk akun nonaktif.
+- 429 untuk rate limit.
+- 500 hanya untuk kegagalan tak terduga; frontend wajib fallback.
 
-- User baru otomatis memiliki Artist.
-- Satu user tidak dapat memiliki dua Artist.
-- Data Artist existing tidak terhapus.
-
-### Phase 2 — Policy dan endpoint Studio
-
-- ArtistPolicy.
-- AlbumPolicy.
-- SongPolicy.
-- Admin Gate override.
-- Endpoint /api/v1/studio.
-- Query hanya data milik Artist login.
-- Test ownership dan akses admin.
-
-Definition of done:
-
-- Artist A tidak dapat mengubah data Artist B.
-- Admin tetap dapat mengubah semua data.
-- Artist tidak dapat memalsukan artist_id.
-
-### Phase 3 — Admin User Management
-
-- Endpoint admin users.
-- Halaman /admin/users.
-- Detail user.
-- Activate dan deactivate.
-- Assign user ke Artist existing.
-- Tampilkan jumlah album dan song milik user.
-
-Definition of done:
-
-- Admin mengelola user melalui UI.
-- User nonaktif tidak dapat login.
-- Admin dapat menghubungkan user existing dengan Artist.
-
-### Phase 4 — Artist Studio
-
-- Sidebar dan route Studio.
-- Dashboard Artist.
-- Profil Artist.
-- Album Saya.
-- Musik Saya.
-- Edit dan delete dengan Policy.
-
-Definition of done:
-
-- User role user melihat label Artist.
-- Artist hanya melihat data miliknya pada Studio.
-- Loading, empty, dan error state tersedia.
-
-### Phase 5 — Quick Upload Single
-
-- Halaman /studio/upload.
-- Audio dropzone.
-- Auto title dari nama file.
-- Auto duration.
-- Auto album single.
-- Auto track number.
-- Upload progress dan cancel.
-- Success state.
-
-Definition of done:
-
-- Artist dapat mengunggah single hanya dengan file, judul, genre, dan cover.
-- Artist tidak memilih artist, album, duration, atau track number.
-- Lagu tersimpan pada artist login.
-
-### Phase 6 — Upload ke Album dan bulk upload
-
-- Album picker.
-- Create album inline.
-- Auto next track number.
-- Advanced fields.
-- Multi-file queue.
-- Retry per file.
-- Reorder sebelum upload.
-
-Definition of done:
-
-- Artist dapat menambahkan musik ke album tanpa form panjang.
-- Kegagalan satu file tidak mengulang file lain.
-
-### Phase 7 — Polish dan verifikasi lokal
-
-- Backend feature test.
-- Frontend lint dan build.
-- Test role Artist dan Admin.
-- Test mobile dan keyboard.
-- Test file mendekati batas ukuran.
-- Update API.md dan CHANGELOG.md.
-
-Definition of done:
-
-- Seluruh acceptance checklist lokal lulus.
-- Tidak ada deploy atau publish ke internet.
+API.md di genjreng dan genjreng_frd harus diperbarui identik ketika endpoint sudah dibuat.
 
 ---
 
-## 14. Test minimum
+## 12. Cache dan invalidasi
 
-### Backend
+Gunakan Laravel Cache driver yang sudah tersedia; Redis tidak ditambahkan pada MVP.
 
-- Register membuat User dan Artist.
-- Login user aktif berhasil.
-- Login user nonaktif ditolak.
-- Artist hanya melihat album dan song miliknya.
-- Artist tidak dapat update atau delete milik artist lain.
-- Admin dapat update atau delete semua album dan song.
-- Artist request tidak dapat mengganti artist_id.
-- Album dan song artist harus konsisten.
-- Upload invalid type ditolak.
-- Upload terlalu besar ditolak.
-- Delete menghapus file milik record yang tepat.
+Key:
 
-### Frontend
+    recommendations:home:{algorithm_version}:user:{user_id}
 
-- Menu Artist muncul untuk role user.
-- Menu Admin hanya muncul untuk role admin.
-- Quick Upload Single membaca duration.
-- Judul awal berasal dari nama file.
-- Progress upload tampil.
-- Cancel dan retry bekerja.
-- Error 401, 403, 422, dan network tampil ramah.
-- Album picker hanya memuat album milik Artist.
-- Build tidak error.
+TTL awal:
+
+- 10 menit.
+
+Aturan:
+
+- Cache selalu terpisah per user.
+- Jangan menyimpan token atau response auth di cache.
+- Jangan memakai satu key global untuk response personal.
+- Cache payload setelah Resource-ready data dibangun atau simpan struktur domain yang aman dan konsisten.
+
+Invalidasi key user dilakukan setelah:
+
+- Toggle like.
+- Menambah atau menghapus lagu dari playlist.
+- Mencatat qualified play ke history.
+
+Perubahan katalog admin:
+
+- Tidak perlu menghapus seluruh cache dengan wildcard.
+- TTL 10 menit menjadi batas staleness awal.
+- Jika diperlukan, tambahkan catalog version ke key pada tahap hardening.
+
+Kegagalan cache tidak boleh membuat endpoint gagal; service dapat menghitung ulang.
 
 ---
 
-## 15. Acceptance checklist localhost
+## 13. Desain frontend
 
-- [ ] PHP tetap 8.1.10.
-- [ ] Laravel tetap 10.50.2.
-- [ ] Backend berjalan pada http://localhost:8001.
-- [ ] Frontend berjalan pada http://localhost:3000.
-- [ ] Tidak ada perintah deploy.
+### 13.1 Kendala autentikasi
+
+app/page.tsx tetap Server Component publik karena token Sanctum berada di localStorage.
+
+Jangan memindahkan token ke Server Component dan jangan mengubah pendekatan autentikasi.
+
+Solusi:
+
+- Pertahankan public server fetch sebagai fallback.
+- Tambahkan client island khusus rekomendasi.
+- Client island menunggu authStore selesai hydration.
+- Setelah hydration dan token tersedia, panggil endpoint privat melalui lib/api.ts.
+
+### 13.2 File yang disarankan
+
+- components/home/HomeRecommendations.tsx
+- components/home/RecommendationRail.tsx
+- components/home/RecommendationSkeleton.tsx
+- hooks/useHomeRecommendations.ts
+- lib/recommendations.ts
+- types/recommendation.ts
+- app/page.tsx
+- app/QuickPlaySection.tsx atau penggantinya yang reusable
+
+Sebelum menulis kode Next.js, baca dokumentasi lokal yang relevan di node_modules/next/dist/docs sesuai AGENTS.md.
+
+### 13.3 State machine
+
+| Kondisi | Request rekomendasi | Tampilan |
+|---|---:|---|
+| Auth belum terhidrasi | Tidak | Skeleton dengan tinggi stabil |
+| Guest | Tidak | Popular fallback dari Server Component |
+| User login | Ya | Section personal |
+| Cold-start | Ya | Pilihan untuk Memulai |
+| Empty response | Ya | Popular fallback |
+| Network atau 5xx | Ya | Popular fallback dan tombol Coba Lagi |
+| 401 atau 403 | Ya | Bersihkan sesi, lalu guest fallback |
+| Logout atau ganti akun | Batalkan request lama | Hapus hasil akun sebelumnya |
+
+### 13.4 Perlindungan kebocoran antar-akun
+
+- Hasil rekomendasi hanya disimpan di memori komponen, bukan localStorage.
+- Request dikunci dengan user.id dan token saat request dimulai.
+- Gunakan AbortController ketika user berubah, logout, atau komponen unmount.
+- Response lama tidak boleh commit bila user aktif sudah berubah.
+- Logout langsung menghapus section personal.
+- Jangan sempat menampilkan data akun sebelumnya selama auth hydration.
+
+lib/api.ts harus mendukung AbortSignal tanpa memecahkan call site existing.
+
+### 13.5 Komponen rail
+
+Refactor Quick Play menjadi komponen rail yang dapat dipakai ulang:
+
+- Menerima title, subtitle, songs, dan optional reason.
+- Mengubah items rekomendasi menjadi PlayerSong lengkap.
+- Klik lagu menjalankan seluruh lagu pada rail sebagai queue.
+- LikeButton dan AddToPlaylistButton tetap bekerja.
+- album, genre, dan cover image diperlakukan nullable.
+- Deduplikasi defensif berdasarkan song.id.
+
+Jangan menggandakan implementasi player hanya untuk rekomendasi.
+
+### 13.6 UX dan aksesibilitas
+
+- Skeleton tidak menyebabkan layout shift besar.
+- Loading container memakai aria-busy.
+- Error atau fallback status yang penting memakai aria-live.
+- Tombol Coba Lagi dapat dicapai keyboard dan mempunyai focus state.
+- Reason bukan satu-satunya informasi untuk memahami card.
+- Mobile memakai horizontal rail yang dapat digeser tanpa menutup kontrol player.
+- Dark mode dan light mode harus terbaca.
+- Liquid glass hanya pada layer dekoratif sesuai AGENTS.md.
+- Tidak memakai alert atau console-only error.
+
+---
+
+## 14. Observability MVP
+
+Tanpa menambah tabel analytics, backend menulis structured log minimum:
+
+- request_id
+- strategy
+- algorithm_version
+- cache_hit
+- candidate_count
+- section_count
+- duration_ms
+
+Jangan log:
+
+- Token.
+- Email.
+- Riwayat lengkap.
+- Daftar preferensi mentah.
+- Response rekomendasi penuh.
+
+Metrik lokal yang diperiksa:
+
+- Waktu response cold dan warm.
+- Jumlah query.
+- Cache hit setelah request kedua.
+- Duplicate rate.
+- Artist dan genre coverage.
+- Fallback rate pada skenario error yang disengaja.
+
+Target performa awal pada katalog lokal:
+
+- Candidate pool maksimal 500.
+- Tidak ada N+1 query.
+- Response warm seharusnya lebih cepat daripada cold.
+- Endpoint tidak melakukan satu query per lagu.
+
+Target waktu absolut dicatat setelah baseline; jangan mengarang SLA produksi dari laptop lokal.
+
+---
+
+## 15. Tahapan implementasi
+
+Ikuti aturan satu phase per tugas. Setiap phase yang menyentuh kode wajib memperbarui CHANGELOG.md project terkait.
+
+### Phase 0 - Baseline, backup, dan kontrak
+
+Pekerjaan:
+
+- Backup database utama sebelum migration apa pun.
+- Catat jumlah likes, playlist item, play history, dan user aktif yang memiliki sinyal.
+- Catat baseline backend test, frontend lint, unit test, type-check, dan build.
+- Verifikasi genjreng_testing tetap terisolasi.
+- Buat fixture dua user dengan preferensi genre berbeda dan satu user cold-start pada database testing.
+- Bekukan keputusan response endpoint dan algorithm_version.
+- Jalankan EXPLAIN untuk menentukan apakah index tambahan diperlukan.
+
+Definition of done:
+
+- Tidak ada data utama yang terhapus.
+- Baseline dan backup tercatat.
+- Fixture deterministik tersedia hanya untuk test.
+- Kontrak API tidak ambigu.
+- Tidak ada migration lama yang diedit.
+
+### Phase 1 - Recommendation engine murni
+
+Pekerjaan:
+
+- Buat config/recommendations.php.
+- Buat TasteProfileBuilder.
+- Buat CandidateProvider.
+- Buat SongRanker dengan time decay, confidence blend, dan repeat penalty.
+- Buat DiversityReranker.
+- Gunakan Clock atau parameter waktu yang dapat dibekukan pada test.
+- Tambahkan unit test untuk setiap komponen algoritma.
+
+Definition of done:
+
+- Bobot tidak hard-coded di controller.
+- User dengan preferensi berbeda menghasilkan ranking berbeda pada fixture.
+- Cold-start deterministik.
+- Nullable album dan genre tidak menyebabkan error.
+- Popularity tidak mengalahkan seluruh content affinity.
+- Diversity constraints lulus unit test.
+
+### Phase 2 - Endpoint, Resource, dan cache
+
+Pekerjaan:
+
+- Buat HomeRecommendationService.
+- Buat Controller dan Resource.
+- Tambahkan GET /api/v1/recommendations/home.
+- Tambahkan feature flag.
+- Tambahkan cache per user.
+- Invalidasi pada like, playlist add/remove, dan qualified play.
+- Tambahkan structured logging.
+- Buat migration index additive hanya jika Phase 0 membuktikan kebutuhannya.
+- Tambahkan feature test endpoint, auth, cache isolation, dan invalidasi.
+
+Definition of done:
+
+- Endpoint tidak menerima user_id.
+- Guest ditolak 401.
+- User aktif menerima response sesuai kontrak.
+- User cold-start menerima 200, bukan error.
+- Cache user A tidak pernah dipakai user B.
+- Like atau qualified play membuat response berikutnya dihitung ulang.
+- Tidak ada N+1 query.
+
+### Phase 3 - Client island beranda
+
+Pekerjaan:
+
+- Tambahkan types dan parser recommendation response.
+- Tambahkan hook useHomeRecommendations.
+- Tambahkan HomeRecommendations, RecommendationRail, dan skeleton.
+- Pertahankan public server fallback.
+- Refactor Quick Play agar reusable tanpa merusak player.
+- Tambahkan AbortController dan stale-response guard.
+- Tangani guest, cold-start, empty, 401, 403, 429, network, dan 5xx.
+- Pastikan queue, like, dan add-to-playlist tetap bekerja.
+
+Definition of done:
+
+- Guest tidak memanggil endpoint privat.
+- User login fetch sekali setelah auth selesai hydration.
+- Beranda tidak menampilkan flash data akun sebelumnya.
+- Kegagalan rekomendasi tidak menggagalkan bagian beranda lain.
+- Klik rekomendasi membentuk queue rail yang benar.
+- Logout dan ganti akun membersihkan rekomendasi lama.
+
+### Phase 4 - Hardening frontend dan integrasi
+
+Pekerjaan:
+
+- Tambahkan unit test parser, dedupe, queue mapping, dan fallback state.
+- Uji race login A, logout, lalu login B.
+- Uji response lambat yang selesai setelah user berubah.
+- Uji relasi nullable.
+- Uji mobile, desktop, keyboard, dark mode, dan light mode.
+- Uji backend mati, timeout, 401, 403, 429, dan malformed response.
+- Pastikan AppShell, authStore, playerStore, dan likedStore tidak diregresikan.
+
+Definition of done:
+
+- Tidak ada hasil personal lintas akun.
+- Tidak ada blank page akibat recommendation error.
+- Status loading dan error aksesibel.
+- Playback dan qualified play tetap berfungsi.
+- Frontend lint tidak mempunyai error.
+- Type-check, unit test, dan production build lulus.
+
+Catatan test:
+
+- Gunakan node:test untuk helper murni agar tidak menambah package pada MVP.
+- Component runner atau Playwright dapat direncanakan terpisah jika automated DOM/E2E test diperlukan.
+- Jangan memasang dependency test baru tanpa alasan eksplisit dan catatan CHANGELOG.
+
+### Phase 5 - Evaluasi lokal, tuning, dan dokumentasi
+
+Pekerjaan:
+
+- Jalankan skenario user Rock, user Jazz, user campuran, dan user cold-start.
+- Bandingkan top result dan reason.
+- Periksa diversity dan repeat penalty.
+- Ukur query count, waktu cold, waktu warm, dan cache hit.
+- Tuning hanya melalui config dan catat nilai final.
+- Aktifkan feature flag setelah semua gate lulus.
+- Perbarui API.md backend dan frontend secara identik.
+- Perbarui CHANGELOG.md backend dan frontend.
+- Dokumentasikan cara mematikan fitur tanpa rollback kode.
+
+Definition of done:
+
+- Dua fixture dengan preferensi berbeda mempunyai urutan top recommendation berbeda.
+- Genre dominan masing-masing muncul secara masuk akal pada hasil atas.
+- User baru mendapat daftar nonduplikat selama katalog mencukupi.
+- Guest fallback tetap sama baik saat flag aktif maupun mati.
+- Semua test dan smoke test lulus.
+- Dokumentasi sesuai implementasi aktual.
+
+### Phase 6 - Telemetry dan eksperimen, ditunda setelah MVP
+
+Hanya dikerjakan setelah keputusan eksplisit:
+
+- Tambahkan event impression, play_click, dan qualified_play dengan request_id.
+- user_id selalu diturunkan dari token, bukan body.
+- Impression dicatat sekali setelah rail benar-benar terlihat.
+- Tambahkan recommendation context opsional pada PlayerSong.
+- Metrik utama: qualified-play rate per impression.
+- Metrik sekunder: like rate, skip awal, catalog coverage, diversity, dan fallback rate.
+- Assignment eksperimen stabil dilakukan backend, bukan random browser.
+- Buat retention dan cleanup policy sebelum menyimpan event jangka panjang.
+
+Phase ini tidak menjadi blocker personalisasi v1.
+
+### Phase 7 - Collaborative filtering, ditunda sampai data cukup
+
+Evaluasi item-to-item collaborative filtering hanya jika:
+
+- Banyak user aktif mempunyai sedikitnya beberapa interaksi bermakna.
+- Terdapat overlap lagu antar-user yang cukup.
+- Coverage bukan hanya berasal dari satu atau dua akun.
+- Telemetry menunjukkan content-based sudah stabil tetapi discovery masih terbatas.
+
+Kandidat algoritma berikutnya:
+
+- Item-to-item co-occurrence dengan cosine atau Jaccard similarity.
+- Implicit ALS atau BPR bila volume data benar-benar memerlukan training offline.
+
+Hasil collaborative tidak menggantikan seluruh sistem. Ia menjadi satu komponen baru dalam hybrid score dan tetap melalui popularity guardrail serta diversity re-ranking.
+
+---
+
+## 16. Test minimum backend
+
+### Unit test
+
+- Like mempunyai pengaruh lebih besar daripada satu qualified play.
+- Playlist mempunyai pengaruh lebih besar daripada satu qualified play.
+- Time decay mengutamakan interaksi baru.
+- Like dan playlist lama tetap mempunyai floor.
+- Repeated play dibatasi.
+- Genre affinity, artist affinity, dan album affinity dinormalisasi.
+- Genre lagu fallback ke genre album.
+- Album dan genre null aman.
+- Confidence 0 menghasilkan cold-start.
+- Confidence parsial menghasilkan blend.
+- Confidence penuh mengutamakan personalized score.
+- Recent-play penalty sesuai rentang waktu.
+- Exploration stabil untuk user, tanggal, dan versi yang sama.
+- Exploration dapat berbeda untuk user berbeda.
+- Diversity membatasi artist dan genre.
+- Deduplikasi tidak pernah dilonggarkan.
+- Reason code sesuai faktor dominan.
+
+### Feature test
+
+- Endpoint membutuhkan auth.
+- User nonaktif tidak dapat mengakses endpoint.
+- Endpoint selalu memakai user login.
+- Parameter user_id palsu diabaikan atau ditolak.
+- User A dan B tidak berbagi cache.
+- User dengan sinyal berbeda mendapat ranking berbeda.
+- User baru mendapat strategy cold_start.
+- Like toggle menginvalidasi cache.
+- Playlist add/remove menginvalidasi cache.
+- Qualified play menginvalidasi cache.
+- Song atau relasi nullable tetap terserialisasi.
+- Response tidak mengandung score atau data user lain.
+- Feature flag mati menghasilkan popular_fallback.
+- Rate limit mengembalikan 429.
+- Query count tidak tumbuh linear terhadap jumlah lagu hasil.
+
+---
+
+## 17. Test minimum frontend
+
+### Unit
+
+- Parser menerima seluruh strategy.
+- Parser menolak shape rusak dan beralih ke fallback.
+- Deduplikasi song stabil.
+- Nullable album, genre, dan cover aman.
+- Recommendation item dipetakan ke PlayerSong dengan benar.
+- Popular fallback dipilih untuk guest, empty, dan error.
+- Response lama tidak dapat commit setelah identity key berubah.
+
+### Integrasi manual localhost
+
+- Guest melihat Sedang Populer tanpa request rekomendasi privat.
+- User dengan history melihat Dibuat Untukmu.
+- User baru melihat Pilihan untuk Memulai.
+- User A logout lalu User B login tanpa flash rekomendasi A.
+- Network backend dimatikan sementara; beranda lain tetap tampil.
+- Retry berhasil mengganti fallback dengan rekomendasi.
+- Klik lagu memainkan queue section yang benar.
+- Like dan playlist tetap berfungsi dari card rekomendasi.
+- Qualified play tetap tercatat setelah ambang existing.
+- Mobile, desktop, dark, light, keyboard, dan screen-reader labels diperiksa.
+
+### Gate
+
+- npm run lint
+- npm test
+- npx tsc --noEmit --incremental false
+- npm run build
+- php artisan test pada genjreng_testing
+- php artisan route:list --path=api
+- Smoke test HTTP localhost
+
+---
+
+## 18. Acceptance checklist
+
 - [ ] Tidak ada migrate:fresh atau migrate:refresh.
-- [ ] User baru otomatis memiliki profil Artist.
-- [ ] User existing dapat dihubungkan ke Artist oleh Admin.
-- [ ] Artist hanya dapat mengelola album sendiri.
-- [ ] Artist hanya dapat mengelola lagu sendiri.
-- [ ] Admin dapat mengelola semua user.
-- [ ] Admin dapat mengelola semua artist, album, genre, dan lagu.
-- [ ] Quick Upload Single berfungsi.
-- [ ] Progress dan retry upload berfungsi.
+- [ ] Backup dibuat sebelum migration additive bila diperlukan.
+- [ ] Database testing terisolasi dari database utama.
+- [ ] Guest tidak memanggil endpoint rekomendasi privat.
+- [ ] User login menerima rekomendasi setelah auth hydration selesai.
+- [ ] Endpoint tidak menerima atau mempercayai user_id dari client.
+- [ ] Likes memengaruhi profil user.
+- [ ] Playlist memengaruhi profil user.
+- [ ] Qualified play memengaruhi profil user.
+- [ ] Interaksi baru lebih kuat daripada qualified play lama.
+- [ ] User dengan preferensi berbeda mendapat ranking berbeda.
+- [ ] User cold-start mendapat hasil nonduplikat dan beragam.
+- [ ] Hasil stabil untuk user dan hari yang sama.
+- [ ] Deterministic exploration dapat memberi variasi antar-user.
+- [ ] Popularity tidak mendominasi seluruh ranking.
+- [ ] Maksimum artist dan genre per section diterapkan saat katalog mencukupi.
+- [ ] Tidak ada duplicate song dalam satu response.
+- [ ] Album dan genre null tidak menyebabkan error.
+- [ ] Score internal dan data user lain tidak dikirim ke frontend.
+- [ ] Cache terisolasi per user.
+- [ ] Like, playlist, dan qualified play menginvalidasi cache user terkait.
+- [ ] Logout atau ganti akun menghapus rekomendasi lama.
+- [ ] Kegagalan rekomendasi tidak menjatuhkan bagian beranda lain.
+- [ ] Queue player dari recommendation rail berfungsi.
+- [ ] Mobile, desktop, dark mode, light mode, dan keyboard lulus pemeriksaan.
 - [ ] Backend test lulus.
-- [ ] Frontend lint dan build lulus.
-- [ ] API.md dan CHANGELOG.md diperbarui setiap phase.
+- [ ] Frontend lint, test, type-check, dan build lulus.
+- [ ] Kedua API.md diperbarui identik.
+- [ ] Kedua CHANGELOG.md diperbarui sesuai phase yang dikerjakan.
+- [ ] Feature flag dapat mengembalikan beranda ke popular fallback.
 
 ---
 
-## 16. Ditunda sampai ada keputusan publish
+## 19. Risiko dan mitigasi
 
-Hal berikut sengaja tidak masuk implementasi localhost sekarang:
-
-- Upgrade PHP dan Laravel.
-- Perbaikan dependency khusus deployment.
-- Cookie-based authentication.
-- Email verification dan password reset production.
-- Admin MFA.
-- Object storage.
-- CDN.
-- Redis.
-- Queue worker.
-- FFmpeg dan transcoding.
-- Malware scanning.
-- Monitoring production.
-- Backup otomatis production.
-- CI/CD deployment.
-- Domain, HTTPS, CORS production, dan security headers.
-- Load testing production.
-- Terms, Privacy, copyright, dan takedown workflow.
-
-Jika nanti ada keputusan untuk memublikasikan web, buat plan production terpisah berdasarkan kondisi kode terbaru. Jangan menjalankan plan production lama secara otomatis.
+| Risiko | Mitigasi |
+|---|---|
+| Data interaksi terlalu sedikit | Confidence blend dan cold-start |
+| Popularity feedback loop | Bobot popularity hanya 10 persen saat personal penuh |
+| Echo chamber | Freshness, exploration, dan discovery section |
+| Satu artist memenuhi seluruh hasil | Diversity re-ranking |
+| History lama mendominasi | Time decay dan repeat cap |
+| Lagu baru tidak pernah muncul | Freshness dan deterministic exploration |
+| Cache tertukar antar-user | Key selalu memuat user_id dan algorithm_version |
+| Hasil akun lama muncul setelah logout | AbortController, identity guard, state in-memory |
+| Endpoint lambat saat katalog tumbuh | Candidate pool terbatas, eager load, EXPLAIN, cache |
+| Nullable relation menyebabkan crash | Fallback genre dan serializer/frontend nullable-safe |
+| Recommendation API gagal | Public popular fallback dipisahkan dari request privat |
+| Bobot sulit dituning | Semua bobot dan threshold berada di config |
+| Collaborative memberi hasil palsu | Ditunda sampai overlap data cukup |
 
 ---
 
-## 17. Urutan pengerjaan yang direkomendasikan
+## 20. Urutan pengerjaan yang direkomendasikan
 
-Mulai dari:
+1. Phase 0 - Baseline, backup, fixture, dan kontrak.
+2. Phase 1 - Recommendation engine murni beserta unit test.
+3. Phase 2 - Endpoint, cache, invalidasi, dan feature test.
+4. Phase 3 - Client island dan recommendation rail.
+5. Phase 4 - Hardening state, fallback, aksesibilitas, dan integrasi.
+6. Phase 5 - Evaluasi lokal, tuning, dokumentasi, dan aktivasi flag.
 
-1. Phase 0 — Backup dan baseline.
-2. Phase 1 — Relasi User dan Artist.
-3. Phase 2 — Policy dan endpoint Studio.
-4. Phase 3 — Admin User Management.
-5. Phase 4 — Artist Studio.
-6. Phase 5 — Quick Upload Single.
+Phase 6 telemetry dan Phase 7 collaborative filtering tidak dijalankan otomatis.
 
-Phase 6 bulk upload dikerjakan setelah upload single terasa stabil dan mudah digunakan.
+Fokus pertama adalah rekomendasi yang:
 
-Fokus pertama bukan deployment, tetapi memastikan User benar-benar dapat bertindak sebagai Artist dengan aman di localhost.
+- Aman antar-akun.
+- Relevan dari data yang sudah tersedia.
+- Tetap baik untuk user baru.
+- Dapat dijelaskan.
+- Tidak merusak beranda ketika service gagal.
+- Dapat dimatikan dengan cepat melalui feature flag.

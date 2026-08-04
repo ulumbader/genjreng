@@ -21,10 +21,19 @@ composer install
 Copy-Item .env.example .env
 php artisan key:generate
 php artisan storage:link
-php artisan serve --port=8001
+php artisan migrate
 ```
 
 Jika file `.env` lokal sudah ada dan benar, jangan menimpanya dengan perintah `Copy-Item`.
+
+Gunakan Apache Laragon dengan document root ke folder `genjreng/public` dan port
+lokal `8001`, lalu restart Apache melalui Laragon. Sebelum migration yang
+mengubah schema data existing, buat backup database terlebih dahulu. Jangan
+memakai `migrate:fresh` atau `migrate:refresh`.
+
+Untuk upload musik lokal, PHP yang dimuat Apache perlu memakai
+`upload_max_filesize=100M`, `post_max_size=110M`,
+`max_execution_time=300`, dan `max_input_time=300`.
 
 Backend tersedia di `http://localhost:8001` dan API menggunakan prefix `http://localhost:8001/api/v1`.
 
@@ -47,4 +56,3 @@ Jika `.env.local` sudah ada, jangan menimpanya. Frontend tersedia di `http://loc
 - Folder `genjreng` dan `genjreng_frd` bukan repository Git terpisah.
 - File `.env`, dependency, cache, build output, log, dan storage lokal tidak masuk commit.
 - Perubahan database tidak boleh menggunakan `migrate:fresh` atau `migrate:refresh` karena data lokal harus dipertahankan.
-

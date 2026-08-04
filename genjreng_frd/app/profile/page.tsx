@@ -9,6 +9,7 @@ import {
   Calendar,
   LogOut,
   ArrowRight,
+  Mic2,
 } from "lucide-react";
 import { useRequireAuth } from "@/lib/useRequireAuth";
 import { useAuthStore, type User } from "@/store/authStore";
@@ -45,13 +46,14 @@ function formatDate(iso: string): string {
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { user, token } = useRequireAuth();
+  const { user, token, isChecking } = useRequireAuth();
   const fetchMe = useAuthStore((s) => s.fetchMe);
   const logout = useAuthStore((s) => s.logout);
   const { theme } = useThemeStore();
 
   const [fullUser, setFullUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   // Fetch fresh user data (includes created_at, avatar) on mount
   useEffect(() => {
@@ -59,12 +61,18 @@ export default function ProfilePage() {
     let cancelled = false;
     const timer = window.setTimeout(() => {
       setLoading(true);
+      setLoadError("");
       void fetchMe()
         .then(() => {
           if (cancelled) return;
           // After fetchMe updates the store, read from it
           const updated = useAuthStore.getState().user;
           setFullUser(updated);
+        })
+        .catch((error) => {
+          if (!cancelled) {
+            setLoadError(error instanceof Error ? error.message : "Profil gagal diperbarui.");
+          }
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -80,6 +88,9 @@ export default function ProfilePage() {
   // Fallback to store user while loading
   const displayUser = fullUser ?? user;
 
+  if (isChecking) {
+    return <div className="min-h-[60vh] animate-pulse rounded-2xl bg-bg-elevated" />;
+  }
   if (!token) return null; // Redirecting via useRequireAuth
 
   const isAdmin = displayUser?.role === "admin";
@@ -162,7 +173,7 @@ export default function ProfilePage() {
               <InfoRow
                 icon={<ShieldCheck size={18} />}
                 label="Role"
-                value={displayUser?.role === "admin" ? "Administrator" : "User"}
+                value={displayUser?.role === "admin" ? "Admin" : "Artist"}
               />
               {displayUser?.created_at && (
                 <InfoRow
@@ -172,6 +183,11 @@ export default function ProfilePage() {
                 />
               )}
             </div>
+            {loadError && (
+              <p role="status" className="mt-5 text-sm text-accent-magenta">
+                {loadError}
+              </p>
+            )}
           </GlassSurface>
 
           {/* Admin shortcut — only for admin role */}
@@ -189,6 +205,27 @@ export default function ProfilePage() {
                     <p className="text-sm font-medium">Panel Admin</p>
                     <p className="text-xs text-text-secondary">
                       Kelola genre, artis, album, dan lagu
+                    </p>
+                  </div>
+                </div>
+                <ArrowRight size={18} className="text-text-secondary" />
+              </button>
+            </GlassSurface>
+          )}
+
+          {!isAdmin && (
+            <GlassSurface className="rounded-2xl p-5">
+              <button
+                type="button"
+                onClick={() => router.push("/studio")}
+                className="flex w-full items-center justify-between gap-3 text-text-primary transition-colors hover:text-accent-magenta"
+              >
+                <div className="flex items-center gap-3">
+                  <Mic2 size={20} />
+                  <div className="text-left">
+                    <p className="text-sm font-medium">Artist Studio</p>
+                    <p className="text-xs text-text-secondary">
+                      Kelola profil artist, album, dan musik Anda
                     </p>
                   </div>
                 </div>

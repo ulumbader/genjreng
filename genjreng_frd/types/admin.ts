@@ -32,9 +32,9 @@ export interface Album {
   id: number;
   title: string;
   cover_image: string | null;
-  release_date: string;
+  release_date: string | null;
   artist: AlbumArtist;
-  genre: AlbumGenre;
+  genre: AlbumGenre | null;
   created_at: string;
   updated_at: string;
 }
@@ -63,8 +63,8 @@ export interface Song {
   play_count: number;
   stream_url: string;
   artist: SongArtist;
-  album: SongAlbum;
-  genre: SongGenre;
+  album: SongAlbum | null;
+  genre: SongGenre | null;
   created_at: string;
   updated_at: string;
 }

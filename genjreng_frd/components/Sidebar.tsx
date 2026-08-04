@@ -13,6 +13,11 @@ import {
   LogIn,
   LogOut,
   User as UserIcon,
+  LayoutDashboard,
+  Upload,
+  Disc3,
+  Music2,
+  Mic2,
 } from "lucide-react";
 import GlassSurface from "@/components/GlassSurface";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -25,6 +30,14 @@ const mainNav = [
   { href: "/playlist", label: "Playlist", icon: Library },
   { href: "/liked", label: "Liked Songs", icon: Heart },
   { href: "/history", label: "History", icon: Clock },
+];
+
+const studioNav = [
+  { href: "/studio", label: "Artist Studio", icon: LayoutDashboard },
+  { href: "/studio/upload", label: "Upload Musik", icon: Upload },
+  { href: "/studio/albums", label: "Album Saya", icon: Disc3 },
+  { href: "/studio/songs", label: "Musik Saya", icon: Music2 },
+  { href: "/studio/profile", label: "Profil Artist", icon: Mic2 },
 ];
 
 /**
@@ -42,6 +55,7 @@ export default function Sidebar() {
 
   const isLoggedIn = !!token;
   const isAdmin = user?.role === "admin";
+  const isArtist = user?.role === "user";
 
   return (
     <GlassSurface
@@ -81,6 +95,37 @@ export default function Sidebar() {
       </nav>
 
       {/* Admin slot — shown only when user has admin role */}
+      {isArtist && (
+        <>
+          <div className="h-px bg-border-subtle mx-3 my-3" />
+          <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-text-secondary">
+            Studio
+          </p>
+          <nav className="flex flex-col gap-1" aria-label="Navigasi Artist Studio">
+            {studioNav.map(({ href, label, icon: Icon }) => {
+              const active = href === "/studio"
+                ? pathname === href
+                : pathname === href || pathname.startsWith(`${href}/`);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
+                    active
+                      ? "bg-bg-elevated text-text-primary"
+                      : "text-text-secondary hover:bg-bg-elevated hover:text-text-primary"
+                  }`}
+                >
+                  <Icon size={20} strokeWidth={active ? 2.2 : 1.8} />
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
+        </>
+      )}
+
       {isAdmin && (
         <>
           <div className="h-px bg-border-subtle mx-3 my-3" />

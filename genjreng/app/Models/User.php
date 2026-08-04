@@ -4,6 +4,8 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -23,6 +25,7 @@ class User extends Authenticatable
         'password',
         'avatar',
         'role',
+        'is_active',
     ];
 
     /**
@@ -43,7 +46,33 @@ class User extends Authenticatable
     protected $casts = [
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
+        'is_active' => 'boolean',
     ];
+
+    public function artist(): HasOne
+    {
+        return $this->hasOne(Artist::class);
+    }
+
+    public function albums(): HasManyThrough
+    {
+        return $this->hasManyThrough(Album::class, Artist::class);
+    }
+
+    public function songs(): HasManyThrough
+    {
+        return $this->hasManyThrough(Song::class, Artist::class);
+    }
+
+    public function isArtist(): bool
+    {
+        return $this->role === 'user';
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin';
+    }
 
     public function playlists()
     {

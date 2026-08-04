@@ -6,6 +6,165 @@ Format entry mengikuti AGENTS.md bagian 8. Jangan menghapus entry lama. Baca sel
 
 ---
 
+## [Phase 7] - Polish dan Verifikasi Artist Studio Lokal - 2026-08-04
+
+### Ditambahkan
+
+- Script test frontend untuk seluruh helper existing dan helper upload baru.
+- Dialog focus trap, restore focus, scroll lock, Escape, serta konfirmasi bernama untuk aksi destruktif.
+- Dokumentasi API Studio/Admin Users dan catatan hasil implementasi localhost.
+
+### File yang dibuat/diubah
+
+- `package.json`, `components/Modal.tsx`, `components/ConfirmDialog.tsx`
+- `API.md`, `IMPLEMENTATIONPLAN.md`, `CHANGELOG.md`, `../README.md`
+
+### Catatan
+
+- ESLint lulus tanpa error, TypeScript lulus, 23 unit test lulus, dan production build membentuk 24 route.
+- Warning `<img>` yang tersisa tidak memblokir build dan mengikuti pola media existing.
+- Tidak ada deploy atau publish ke internet.
+
+---
+
+## [Phase 6] - Upload Album dan Bulk Queue - 2026-08-04
+
+### Ditambahkan
+
+- Album picker milik Artist, pembuatan album inline, genre/track/cover lanjutan, dan auto next-track.
+- Multi-file queue dengan maksimum dua upload paralel, reorder sebelum mulai, cancel, dan retry per file.
+- Validasi lokal per item agar satu file gagal tidak mengulang file yang sudah berhasil.
+
+### File yang dibuat/diubah
+
+- `components/studio/upload/AlbumPicker.tsx`, `CreateAlbumInline.tsx`, `SongAdvancedFields.tsx`
+- `components/studio/upload/QuickMusicUpload.tsx`, `UploadProgress.tsx`
+- `lib/uploadQueue.ts`, `lib/uploadQueue.test.ts`, `types/upload.ts`
+
+### Catatan
+
+- Konteks album tetap dipertahankan setelah upload dan Artist tidak pernah memilih atau mengirim `artist_id`.
+
+---
+
+## [Phase 5] - Quick Upload Single - 2026-08-04
+
+### Ditambahkan
+
+- Halaman `/studio/upload` dengan dropzone/tombol file, judul otomatis, pembacaan duration, genre, dan cover.
+- Helper XMLHttpRequest dengan bearer token, progress byte/persen, cancel, timeout, network error, dan `ApiError` seragam.
+- Success state dengan aksi Lihat Lagu dan Upload Lagi tanpa menghilangkan form ketika gagal.
+
+### File yang dibuat/diubah
+
+- `app/studio/upload/page.tsx`, `app/studio/upload/loading.tsx`
+- `components/studio/upload/AudioDropzone.tsx`, `QuickMusicUpload.tsx`, `UploadProgress.tsx`
+- `lib/audioMetadata.ts`, `lib/upload.ts`, `lib/upload.test.ts`, `lib/uploadUtils.ts`, `lib/uploadUtils.test.ts`
+
+### Catatan
+
+- Format dan ukuran maksimum ditampilkan dari response `/studio/dashboard`, bukan angka terpisah di flow upload.
+
+---
+
+## [Phase 4] - Artist Studio Responsif - 2026-08-04
+
+### Ditambahkan
+
+- Dashboard, onboarding profil, Album Saya, detail/edit/delete album, dan Musik Saya dengan edit/delete.
+- Navigasi Studio lima link pada desktop dan satu tab Studio plus subnav responsif pada mobile.
+- Loading, empty, error, success, pagination, pencarian, dan konfirmasi yang menyebut nama resource.
+
+### File yang dibuat/diubah
+
+- `app/studio/**`, selain file upload yang dicatat pada Phase 5-6
+- `components/studio/StudioDashboard.tsx`, `StudioNav.tsx`, `ArtistProfileForm.tsx`
+- `components/studio/MyAlbumsTable.tsx`, `MySongsTable.tsx`, serta modal edit
+- `components/Sidebar.tsx`, `components/BottomTabBar.tsx`, `lib/useRequireArtist.ts`, `types/studio.ts`
+
+### Catatan
+
+- Payload Studio tidak mengirim `artist_id` atau `user_id`; backend tetap menjadi sumber otorisasi.
+
+---
+
+## [Phase 3] - Admin User Management - 2026-08-04
+
+### Ditambahkan
+
+- Halaman list/detail user dengan filter, pagination, edit nama/email, activate/deactivate, dan jumlah katalog.
+- Modal untuk menghubungkan user existing dengan Artist legacy yang masih tersedia.
+- Subnav Admin berisi Dashboard, Users, Genres, Artists, Albums, dan Songs.
+
+### File yang dibuat/diubah
+
+- `app/admin/layout.tsx`, `app/admin/users/**`, `app/admin/page.tsx`
+- `components/admin/AdminNav.tsx`, `AssignArtistModal.tsx`, `UserManagementTable.tsx`
+- `types/adminUser.ts`, `components/ConfirmDialog.tsx`
+
+### Catatan
+
+- UI tidak menawarkan assignment Artist kepada akun Admin; konflik backend tetap ditampilkan sebagai error form/dialog.
+
+---
+
+## [Phase 2] - Guard dan Kontrak Ownership Frontend - 2026-08-04
+
+### Ditambahkan
+
+- Guard Artist/Admin yang menunggu rehidrasi auth sebelum redirect dan memuat ulang `/auth/me` bila diperlukan.
+- Penanganan ramah untuk error upload `401`, `403`, `422`, network, timeout, dan cancel.
+- Export base URL dan pembacaan bearer token bersama untuk fetch dan XMLHttpRequest.
+
+### File yang dibuat/diubah
+
+- `lib/useRequireArtist.ts`, `lib/useRequireAdmin.ts`, `lib/useRequireAuth.ts`
+- `lib/api.ts`, `store/authStore.ts`
+
+### Catatan
+
+- Guard frontend hanya untuk UX; Policy Laravel tetap menjadi batas keamanan ownership.
+
+---
+
+## [Phase 1] - Auth User sebagai Artist - 2026-08-04
+
+### Ditambahkan
+
+- Tipe auth memuat `is_active` dan profil `artist`, termasuk normalisasi state lama dari localStorage.
+- Label role `user` ditampilkan sebagai Artist pada profil dan area pengelolaan.
+- User legacy tanpa profil diarahkan ke onboarding Profil Artist.
+
+### File yang dibuat/diubah
+
+- `store/authStore.ts`, `app/profile/page.tsx`
+- `lib/useRequireArtist.ts`, `types/studio.ts`
+
+### Catatan
+
+- Nilai role API/database tetap `user`; tidak ada perubahan enum atau autentikasi bearer token.
+
+---
+
+## [Phase 0] - Backup dan Baseline Artist Studio - 2026-08-04
+
+### Ditambahkan
+
+- Baseline lint, type-check, unit test, production build, dan inventaris route sebelum perubahan.
+- Verifikasi koneksi frontend `:3000` ke API Apache Laragon `:8001`.
+
+### File yang dibuat/diubah
+
+- `CHANGELOG.md`
+- Backup database berada pada sibling backend dan diabaikan Git.
+
+### Catatan
+
+- Baseline frontend: lint 0 error dengan 21 warning `<img>` existing, 4 unit test lulus, dan build 18 route lulus.
+- Runtime dan dependency sengaja tidak di-upgrade; tidak ada deploy atau publish.
+
+---
+
 ## [Repository] - Integrasi Monorepo Lokal - 2026-08-03
 
 ### Ditambahkan

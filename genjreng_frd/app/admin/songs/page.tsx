@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Loader2 } f
 import Link from "next/link";
 import GlassSurface from "@/components/GlassSurface";
 import Modal from "@/components/Modal";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { useRequireAdmin } from "@/lib/useRequireAdmin";
 import { api, apiPaginated, ApiError } from "@/lib/api";
 import { mediaUrl } from "@/lib/mediaUrl";
@@ -126,6 +127,8 @@ export default function AdminSongsPage() {
   const [editErrors, setEditErrors] = useState<Record<string, string[]>>({});
 
   const [deleteLoading, setDeleteLoading] = useState<number | null>(null);
+  const [deleteSong, setDeleteSong] = useState<Song | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const addAlbumRequest = useRef("");
   const editAlbumRequest = useRef("");
   const addAudioRequest = useRef<File | null>(null);
@@ -279,7 +282,6 @@ export default function AdminSongsPage() {
     if (!addTitle.trim()) ce.title = ["Judul lagu wajib diisi."];
     if (!addArtistId) ce.artist_id = ["Artist wajib dipilih."];
     if (!addAlbumId) ce.album_id = ["Album wajib dipilih."];
-    if (!addGenreId) ce.genre_id = ["Genre wajib dipilih."];
     if (!addDuration) ce.duration = ["Durasi wajib diisi."];
     if (!addTrackNumber) ce.track_number = ["Track number wajib diisi."];
     if (addAlbumSongs.some((song) => song.track_number === Number(addTrackNumber))) {
@@ -314,11 +316,12 @@ export default function AdminSongsPage() {
   };
 
   const openEdit = (s: Song) => {
+    const albumId = s.album ? String(s.album.id) : "";
     setEditSong(s);
     setEditTitle(s.title);
     setEditArtistId(String(s.artist.id));
-    setEditAlbumId(String(s.album.id));
-    setEditGenreId(String(s.genre.id));
+    setEditAlbumId(albumId);
+    setEditGenreId(s.genre ? String(s.genre.id) : "");
     setEditDuration(String(s.duration));
     setEditTrackNumber(String(s.track_number));
     setEditFilePath(null);
@@ -327,19 +330,23 @@ export default function AdminSongsPage() {
     setEditErrors({});
     setEditAlbumSongs([]);
     setEditTrackInfoError("");
-    editAlbumRequest.current = String(s.album.id);
+    editAlbumRequest.current = albumId;
+    if (!albumId) {
+      setEditTrackInfoLoading(false);
+      return;
+    }
     setEditTrackInfoLoading(true);
-    void loadAlbumSongs(String(s.album.id))
+    void loadAlbumSongs(albumId)
       .then((songs) => {
-        if (editAlbumRequest.current === String(s.album.id)) setEditAlbumSongs(songs);
+        if (editAlbumRequest.current === albumId) setEditAlbumSongs(songs);
       })
       .catch((error) => {
-        if (editAlbumRequest.current === String(s.album.id)) {
+        if (editAlbumRequest.current === albumId) {
           setEditTrackInfoError(error instanceof ApiError ? error.message : "Nomor track album gagal dimuat.");
         }
       })
       .finally(() => {
-        if (editAlbumRequest.current === String(s.album.id)) setEditTrackInfoLoading(false);
+        if (editAlbumRequest.current === albumId) setEditTrackInfoLoading(false);
       });
   };
 
@@ -351,7 +358,6 @@ export default function AdminSongsPage() {
     if (!editTitle.trim()) ce.title = ["Judul lagu wajib diisi."];
     if (!editArtistId) ce.artist_id = ["Artist wajib dipilih."];
     if (!editAlbumId) ce.album_id = ["Album wajib dipilih."];
-    if (!editGenreId) ce.genre_id = ["Genre wajib dipilih."];
     if (!editDuration) ce.duration = ["Durasi wajib diisi."];
     if (!editTrackNumber) ce.track_number = ["Track number wajib diisi."];
     if (editAlbumSongs.some((song) => song.id !== editSong.id && song.track_number === Number(editTrackNumber))) {
@@ -380,15 +386,17 @@ export default function AdminSongsPage() {
     } finally { setEditLoading(false); }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!window.confirm("Yakin ingin menghapus lagu ini?")) return;
-    setDeleteLoading(id);
+  const handleDelete = async () => {
+    if (!deleteSong) return;
+    setDeleteLoading(deleteSong.id);
+    setDeleteError("");
     try {
-      await api(`/songs/${id}`, { method: "DELETE" });
+      await api(`/songs/${deleteSong.id}`, { method: "DELETE" });
+      setDeleteSong(null);
       if (songs.length === 1 && page > 1) setPage((current) => current - 1);
-      else void fetchData(page);
+      else await fetchData(page);
     } catch (e) {
-      alert(e instanceof ApiError ? e.message : "Gagal menghapus lagu.");
+      setDeleteError(e instanceof ApiError ? e.message : "Gagal menghapus lagu.");
     } finally { setDeleteLoading(null); }
   };
 
@@ -442,9 +450,9 @@ export default function AdminSongsPage() {
           <FieldError errors={errors} field="album_id" />
         </div>
         <div>
-          <label className="block text-sm text-text-secondary mb-1">Genre *</label>
+          <label className="block text-sm text-text-secondary mb-1">Genre (opsional)</label>
           <select value={genreId} onChange={(e) => setGenreId(e.target.value)} className={selectClass}>
-            <option value="">— Pilih —</option>
+            <option value="">Tanpa genre</option>
             {genres.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
           </select>
           <FieldError errors={errors} field="genre_id" />
@@ -577,8 +585,8 @@ export default function AdminSongsPage() {
                     <td className="px-4 py-3 font-mono text-sm text-text-secondary">{song.track_number}</td>
                     <td className="px-4 py-3 text-text-primary font-medium">{song.title}</td>
                     <td className="px-4 py-3 text-text-secondary text-sm">{song.artist.name}</td>
-                    <td className="px-4 py-3 text-text-secondary text-sm">{song.album.title}</td>
-                    <td className="px-4 py-3 text-text-secondary text-sm">{song.genre.name}</td>
+                    <td className="px-4 py-3 text-text-secondary text-sm">{song.album?.title ?? "Tanpa album"}</td>
+                    <td className="px-4 py-3 text-text-secondary text-sm">{song.genre?.name ?? "—"}</td>
                     <td className="px-4 py-3 font-mono text-sm text-text-secondary">{formatDuration(song.duration)}</td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-1">
@@ -586,8 +594,16 @@ export default function AdminSongsPage() {
                           className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary transition-colors" title="Edit">
                           <Pencil size={16} />
                         </button>
-                        <button onClick={() => handleDelete(song.id)} disabled={deleteLoading === song.id}
-                          className="rounded-lg p-1.5 text-red-400 hover:bg-red-400/10 transition-colors disabled:opacity-50" title="Hapus">
+                        <button
+                          onClick={() => {
+                            setDeleteError("");
+                            setDeleteSong(song);
+                          }}
+                          disabled={deleteLoading === song.id}
+                          className="rounded-lg p-1.5 text-red-400 hover:bg-red-400/10 transition-colors disabled:opacity-50"
+                          title="Hapus"
+                          aria-label={`Hapus lagu ${song.title}`}
+                        >
                           {deleteLoading === song.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
                         </button>
                       </div>
@@ -644,6 +660,21 @@ export default function AdminSongsPage() {
             </div>
           </form>
         </Modal>
+      )}
+
+      {deleteSong && (
+        <ConfirmDialog
+          title="Hapus lagu"
+          description={`Hapus lagu “${deleteSong.title}”? File dan data lagu ini akan dihapus secara permanen.`}
+          confirmLabel="Hapus lagu"
+          onConfirm={handleDelete}
+          onClose={() => {
+            setDeleteError("");
+            setDeleteSong(null);
+          }}
+          busy={deleteLoading === deleteSong.id}
+          error={deleteError}
+        />
       )}
     </div>
   );

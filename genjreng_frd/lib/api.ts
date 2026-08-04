@@ -1,6 +1,6 @@
 import type { ApiSuccessResponse, ApiErrorResponse, PaginationMeta } from "@/types/api";
 
-const BASE_URL =
+export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8001/api/v1";
 
 /**
@@ -29,7 +29,7 @@ export class ApiError extends Error {
  * Avoids importing the store directly to prevent circular dependencies
  * and works outside React tree (e.g. in server-agnostic util).
  */
-function getToken(): string | null {
+export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem("genjreng-auth");
@@ -79,7 +79,7 @@ export async function api<T>(
 
   // Attach Bearer token if present
   if (!noAuth) {
-    const token = getToken();
+    const token = getStoredToken();
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
@@ -95,7 +95,7 @@ export async function api<T>(
     fetchBody = JSON.stringify(body);
   }
 
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
     ...rest,
     headers,
     body: fetchBody,
@@ -140,7 +140,7 @@ export async function apiPaginated<T>(
   };
 
   if (!noAuth) {
-    const token = getToken();
+    const token = getStoredToken();
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
@@ -154,7 +154,7 @@ export async function apiPaginated<T>(
     fetchBody = JSON.stringify(body);
   }
 
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
     ...rest,
     headers,
     body: fetchBody,

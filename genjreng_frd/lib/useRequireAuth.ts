@@ -15,13 +15,19 @@ export function useRequireAuth() {
   const router = useRouter();
   const token = useAuthStore((s) => s.token);
   const user = useAuthStore((s) => s.user);
+  const hasHydrated = useAuthStore((s) => s.hasHydrated);
 
   useEffect(() => {
-    // After hydration, if no token redirect to login
-    if (token === null) {
+    if (hasHydrated && token === null) {
       router.replace("/login");
     }
-  }, [token, router]);
+  }, [hasHydrated, token, router]);
 
-  return { user, token, isAuthenticated: token !== null };
+  return {
+    user,
+    token,
+    hasHydrated,
+    isChecking: !hasHydrated,
+    isAuthenticated: hasHydrated && token !== null,
+  };
 }

@@ -6,6 +6,7 @@
 - Header auth untuk endpoint privat: `Authorization: Bearer {token}`
 - Endpoint upload file memakai `multipart/form-data`
 - Semua endpoint mengembalikan wrapper JSON `success`, `message`, dan `data` atau `errors`
+- Relasi nullable dikirim sebagai `null`, termasuk `album.genre`, `song.genre`, dan `song.album`
 - Pengecualian: `GET /api/v1/songs/{song}/stream` mengembalikan binary audio saat sukses, dan JSON saat error
 - Contoh response di bawah ini dipersingkat agar fokus ke shape data yang dipakai frontend
 
@@ -31,6 +32,11 @@
 
 ## Auth
 
+Semua objek user pada response auth memuat `is_active` dan `artist`. Untuk role
+`user`, label yang ditampilkan frontend adalah **Artist**. Register membuat User
+dan profil Artist dalam satu transaction. Semua endpoint privat menolak token
+milik user nonaktif dengan status `403`.
+
 ### POST /api/v1/auth/register
 - Auth: Tidak
 - Body:
@@ -52,7 +58,14 @@
       "id": 1,
       "name": "Budi",
       "email": "budi@example.com",
-      "role": "user"
+      "role": "user",
+      "is_active": true,
+      "artist": {
+        "id": 13,
+        "name": "Budi",
+        "bio": null,
+        "image": null
+      }
     },
     "token": "1|plain-text-token"
   }
@@ -78,12 +91,15 @@
       "id": 1,
       "name": "Admin",
       "email": "admin@genjreng.test",
-      "role": "admin"
+      "role": "admin",
+      "is_active": true,
+      "artist": null
     },
     "token": "2|plain-text-token"
   }
 }
 ```
+- Response user nonaktif `403`: message `Akun telah dinonaktifkan.`
 
 ### POST /api/v1/auth/logout
 - Auth: Ya
@@ -111,11 +127,214 @@
     "email": "admin@genjreng.test",
     "avatar": null,
     "role": "admin",
+    "is_active": true,
+    "artist": null,
     "created_at": "2026-07-09T10:00:00.000000Z",
     "updated_at": "2026-07-09T10:00:00.000000Z"
   }
 }
 ```
+
+## Artist Studio
+
+- Auth: Ya (`role=user`, akun aktif, dan mempunyai profil Artist untuk endpoint katalog).
+- Semua query Studio dibatasi ke Artist yang terhubung dengan user login.
+- `artist_id` dari client selalu ditolak. Backend menentukan ownership dari token.
+- User legacy yang belum mempunyai Artist menerima `409` pada endpoint katalog dan
+  harus menyimpan `/studio/profile` terlebih dahulu.
+- Daftar album/song memakai pagination flat: array berada di `data`, sedangkan
+  `current_page`, `last_page`, `per_page`, dan `total` berada di `meta`.
+
+### GET /api/v1/studio/dashboard
+
+- Response `200`:
+```json
+{
+  "success": true,
+  "message": "Dashboard Artist Studio berhasil diambil.",
+  "data": {
+    "artist": { "id": 13, "name": "Budi", "bio": null, "image": null },
+    "stats": {
+      "albums_count": 2,
+      "songs_count": 8,
+      "total_play_count": 120
+    },
+    "upload_limits": {
+      "audio": {
+        "max_mb": 100,
+        "max_bytes": 104857600,
+        "extensions": ["mp3", "wav", "ogg"]
+      },
+      "cover": {
+        "max_mb": 2,
+        "max_bytes": 2097152,
+        "extensions": ["jpg", "jpeg", "png", "gif", "webp"]
+      }
+    }
+  }
+}
+```
+
+### GET /api/v1/studio/profile
+
+- Response `200`: `data` berisi resource Artist, atau `null` untuk user legacy yang
+  belum terhubung.
+
+### PATCH /api/v1/studio/profile
+
+- Content-Type: `multipart/form-data` bila mengunggah gambar.
+- Untuk multipart, kirim request `POST` dengan field `_method=PATCH`.
+- Body opsional: `name`, `bio`, `image` (maksimum 2 MB).
+- Endpoint bersifat upsert. Jika profil belum ada dan `name` tidak dikirim, nama
+  user login menjadi nilai awal.
+- Response `200`: resource Artist yang tersimpan.
+
+### GET /api/v1/studio/albums
+
+- Query opsional: `search`, `page`, `per_page` (maksimum 100).
+- Response `200`: daftar album milik Artist login dan `meta` pagination.
+
+### POST /api/v1/studio/albums
+
+- Content-Type: `multipart/form-data`.
+- Body: `title` wajib; `genre_id`, `release_date`, dan `cover_image` opsional.
+- Cover yang didukung: JPG, JPEG, PNG, GIF, WebP; maksimum 2 MB.
+- Response `201`: resource album.
+
+### GET /api/v1/studio/albums/{album}
+
+- Response `200`: album milik Artist, daftar `songs`, `songs_count`, dan
+  `next_track_number` (nomor kosong terendah, mulai dari 1).
+- Response `403`: album dimiliki Artist lain.
+
+### PATCH /api/v1/studio/albums/{album}
+
+- Body parsial: `title`, `genre_id`, `release_date`, `cover_image`.
+- Untuk file multipart, kirim request `POST` dengan field `_method=PATCH`.
+- Response `200`: resource album yang diperbarui.
+
+### DELETE /api/v1/studio/albums/{album}
+
+- Response `200`: album kosong berhasil dihapus.
+- Response `409`: album masih memiliki lagu dan tidak dihapus.
+
+### GET /api/v1/studio/songs
+
+- Query opsional: `search`, `album_id`, `page`, `per_page` (maksimum 100).
+- Response `200`: daftar lagu milik Artist login dan `meta` pagination.
+
+### POST /api/v1/studio/songs
+
+- Content-Type: `multipart/form-data`.
+- Field umum wajib: `mode`, `title`, `file_path`, dan `duration` (detik).
+- Audio yang didukung: MP3, WAV, OGG; maksimum 100 MB.
+- Cover yang didukung: JPG, JPEG, PNG, GIF, WebP; maksimum 2 MB.
+
+Mode `single`:
+
+- `mode=single`, `genre_id`, dan `cover_image` wajib.
+- `album_id` dan `track_number` dilarang.
+- Backend membuat album single secara atomik, menetapkan Artist dari token, dan
+  menetapkan track number `1`.
+
+Mode `album`:
+
+- `mode=album` dan `album_id` wajib.
+- `genre_id`, `track_number`, dan `cover_image` opsional.
+- Album harus dimiliki Artist login. Tanpa override, genre mengikuti album dan
+  track number memakai nomor kosong berikutnya.
+
+- Response `201`: resource Song lengkap dengan `artist`, `album`, `genre`, dan
+  `stream_url`.
+
+### GET /api/v1/studio/songs/{song}
+
+- Response `200`: resource Song milik Artist.
+- Response `403`: lagu dimiliki Artist lain.
+
+### PATCH /api/v1/studio/songs/{song}
+
+- Body parsial: `title`, `album_id`, `genre_id`, `track_number`, `cover_image`,
+  `file_path`, dan `duration`.
+- `duration` wajib ketika mengganti `file_path`.
+- Untuk file multipart, kirim request `POST` dengan field `_method=PATCH`.
+- `genre_id` kosong berarti lagu kembali mengikuti genre album.
+- Album tujuan harus dimiliki Artist login. Backend selalu mempertahankan
+  konsistensi `song.artist_id` dengan `album.artist_id`.
+- Response `200`: resource Song yang diperbarui.
+
+### DELETE /api/v1/studio/songs/{song}
+
+- Response `200`: record, audio, dan cover khusus milik lagu tersebut dihapus.
+
+## Admin User Management
+
+- Auth: Ya (`role=admin`, akun aktif).
+- Password, role, dan `is_active` tidak dapat diubah melalui endpoint update umum.
+
+### GET /api/v1/admin/users
+
+- Query opsional: `search`, `status=active|inactive`,
+  `artist=assigned|unassigned`, `page`, dan `per_page` (maksimum 100).
+- Response `200`: daftar user terbaru, relasi `artist`, `albums_count`,
+  `songs_count`, dan `meta` pagination.
+
+### GET /api/v1/admin/users/{user}
+
+- Response `200`:
+```json
+{
+  "success": true,
+  "message": "Detail user berhasil diambil.",
+  "data": {
+    "user": {
+      "id": 2,
+      "name": "Budi",
+      "email": "budi@example.com",
+      "role": "user",
+      "is_active": true,
+      "artist": null,
+      "albums_count": 0,
+      "songs_count": 0
+    },
+    "available_artists": [
+      {
+        "id": 5,
+        "name": "Artist Legacy",
+        "albums_count": 3,
+        "songs_count": 12
+      }
+    ]
+  }
+}
+```
+
+### PATCH /api/v1/admin/users/{user}
+
+- Body parsial: `name`, `email`.
+- Response `200`: resource user yang diperbarui.
+
+### POST /api/v1/admin/users/{user}/activate
+
+- Body: tidak ada.
+- Response `200`: user aktif dan resource terbaru.
+
+### POST /api/v1/admin/users/{user}/deactivate
+
+- Body: tidak ada.
+- Menonaktifkan user sekaligus mencabut seluruh tokennya. Admin tidak dapat
+  menonaktifkan akunnya sendiri.
+- Response `200`: user nonaktif dan resource terbaru.
+
+### POST /api/v1/admin/users/{user}/assign-artist
+
+- Body:
+```json
+{ "artist_id": 5 }
+```
+- Hanya user role `user` dan Artist legacy yang belum terhubung yang dapat dipilih.
+  Satu user dan satu Artist hanya dapat mempunyai satu hubungan.
+- Response `200`: resource user dengan Artist yang baru terhubung.
 
 ## Genres
 
@@ -1061,6 +1280,33 @@ is_public=0
     "song_id": [
       "The song id field is required."
     ]
+  }
+}
+```
+
+### 409 Conflict
+
+Dipakai saat profil Artist belum tersedia atau album yang masih berisi lagu
+hendak dihapus.
+
+```json
+{
+  "success": false,
+  "message": "Profil Artist belum tersedia. Lengkapi profil terlebih dahulu.",
+  "errors": {
+    "artist": ["Profil Artist belum tersedia."]
+  }
+}
+```
+
+### 413 Payload Too Large
+
+```json
+{
+  "success": false,
+  "message": "Ukuran request melebihi batas server.",
+  "errors": {
+    "file_path": ["Ukuran file audio melebihi batas server."]
   }
 }
 ```

@@ -13,13 +13,14 @@ interface AlbumSong {
   play_count: number;
   stream_url: string;
   cover_image: string | null;
+  genre: { id: number; name: string } | null;
 }
 
 interface AlbumSongListProps {
   songs: AlbumSong[];
   album: { id: number; title: string; cover_image: string | null };
   artist: { id: number; name: string };
-  genre: { id: number; name: string };
+  genre: { id: number; name: string } | null;
   storageUrl: string;
 }
 
@@ -57,7 +58,7 @@ export default function AlbumSongList({
         ? `${storageUrl}/${album.cover_image}`
         : undefined,
     },
-    genre,
+    genre: s.genre ?? genre ?? undefined,
   }));
 
   const handlePlay = (song: AlbumSong) => {

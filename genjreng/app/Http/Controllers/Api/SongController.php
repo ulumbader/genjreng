@@ -62,6 +62,7 @@ class SongController extends Controller
      */
     public function store(StoreSongRequest $request): JsonResponse
     {
+        $this->authorize('create', Song::class);
         $data = $request->validated();
 
         if ($request->hasFile('file_path')) {
@@ -101,6 +102,7 @@ class SongController extends Controller
      */
     public function update(UpdateSongRequest $request, Song $song): JsonResponse
     {
+        $this->authorize('update', $song);
         $data = $request->validated();
 
         if ($request->hasFile('file_path')) {
@@ -133,6 +135,7 @@ class SongController extends Controller
      */
     public function destroy(Song $song): JsonResponse
     {
+        $this->authorize('delete', $song);
         // Hapus file audio
         if ($song->file_path) {
             Storage::disk('public')->delete($song->file_path);
@@ -158,7 +161,7 @@ class SongController extends Controller
     {
         $filePath = Storage::disk('public')->path($song->file_path);
 
-        if (!file_exists($filePath)) {
+        if (! file_exists($filePath)) {
             return response()->json([
                 'success' => false,
                 'message' => 'File audio tidak ditemukan.',
@@ -169,7 +172,7 @@ class SongController extends Controller
         $fileSize = filesize($filePath);
         $mimeType = mime_content_type($filePath) ?: 'audio/mpeg';
 
-        if (!$request->hasHeader('Range')) {
+        if (! $request->hasHeader('Range')) {
             return response()->file($filePath, [
                 'Content-Type' => $mimeType,
                 'Content-Length' => $fileSize,
@@ -177,39 +180,75 @@ class SongController extends Controller
             ]);
         }
 
-        // Parse Range header
+        // Parse a single byte range. Browser audio elements do not need
+        // multipart byte-range responses for this endpoint.
         $range = $request->header('Range');
-        preg_match('/bytes=(\d*)-(\d*)/', $range, $matches);
+        if (! preg_match('/^bytes=(\d*)-(\d*)$/', $range, $matches)
+            || ($matches[1] === '' && $matches[2] === '')) {
+            return $this->rangeNotSatisfiable($fileSize);
+        }
 
-        $start = $matches[1] !== '' ? (int) $matches[1] : 0;
-        $end = isset($matches[2]) && $matches[2] !== '' ? (int) $matches[2] : $fileSize - 1;
+        if ($matches[1] === '') {
+            $suffixLength = (int) $matches[2];
+            if ($suffixLength <= 0) {
+                return $this->rangeNotSatisfiable($fileSize);
+            }
+
+            $start = max(0, $fileSize - $suffixLength);
+            $end = $fileSize - 1;
+        } else {
+            $start = (int) $matches[1];
+            $end = $matches[2] !== '' ? (int) $matches[2] : $fileSize - 1;
+        }
 
         // Validasi range
         if ($start > $end || $start >= $fileSize) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Range request tidak valid.',
-                'errors' => [
-                    'range' => ['Header Range berada di luar ukuran file audio.'],
-                ],
-            ], 416, [
-                'Content-Range' => "bytes */$fileSize",
-            ]);
+            return $this->rangeNotSatisfiable($fileSize);
         }
 
         $end = min($end, $fileSize - 1);
         $length = $end - $start + 1;
 
-        $file = fopen($filePath, 'rb');
-        fseek($file, $start);
-        $data = fread($file, $length);
-        fclose($file);
+        return response()->stream(function () use ($filePath, $start, $length): void {
+            $file = fopen($filePath, 'rb');
+            if ($file === false) {
+                return;
+            }
 
-        return response($data, 206, [
+            try {
+                fseek($file, $start);
+                $remaining = $length;
+
+                while ($remaining > 0 && ! feof($file)) {
+                    $chunk = fread($file, min(8192, $remaining));
+                    if ($chunk === false || $chunk === '') {
+                        break;
+                    }
+
+                    echo $chunk;
+                    $remaining -= strlen($chunk);
+                }
+            } finally {
+                fclose($file);
+            }
+        }, 206, [
             'Content-Type' => $mimeType,
             'Content-Length' => $length,
             'Content-Range' => "bytes $start-$end/$fileSize",
             'Accept-Ranges' => 'bytes',
+        ]);
+    }
+
+    private function rangeNotSatisfiable(int $fileSize): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'message' => 'Range request tidak valid.',
+            'errors' => [
+                'range' => ['Header Range berada di luar ukuran file audio.'],
+            ],
+        ], 416, [
+            'Content-Range' => "bytes */$fileSize",
         ]);
     }
 

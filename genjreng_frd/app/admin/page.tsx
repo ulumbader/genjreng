@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { Music, Mic2, Disc3, ListMusic } from "lucide-react";
+import { Music, Mic2, Disc3, ListMusic, Users } from "lucide-react";
 import GlassSurface from "@/components/GlassSurface";
 import { useRequireAdmin } from "@/lib/useRequireAdmin";
 
 const links = [
+  { href: "/admin/users", label: "Users", icon: Users, desc: "Kelola akun dan hubungan artist" },
   { href: "/admin/genres", label: "Genres", icon: ListMusic, desc: "Kelola genre musik" },
   { href: "/admin/artists", label: "Artists", icon: Mic2, desc: "Kelola data artis" },
   { href: "/admin/albums", label: "Albums", icon: Disc3, desc: "Kelola album" },

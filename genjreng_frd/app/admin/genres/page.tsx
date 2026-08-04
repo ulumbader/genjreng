@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { ArrowLeft, Plus, Pencil, Trash2, Check, X, Loader2 } from "lucide-react";
 import Link from "next/link";
 import GlassSurface from "@/components/GlassSurface";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { useRequireAdmin } from "@/lib/useRequireAdmin";
 import { api, ApiError } from "@/lib/api";
 import type { Genre } from "@/types/admin";
@@ -29,6 +30,8 @@ export default function AdminGenresPage() {
 
   // Delete state
   const [deleteLoading, setDeleteLoading] = useState<number | null>(null);
+  const [deleteGenre, setDeleteGenre] = useState<Genre | null>(null);
+  const [deleteError, setDeleteError] = useState("");
 
   const fetchGenres = useCallback(async () => {
     setLoading(true);
@@ -108,14 +111,16 @@ export default function AdminGenresPage() {
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!window.confirm("Yakin ingin menghapus genre ini?")) return;
-    setDeleteLoading(id);
+  const handleDelete = async () => {
+    if (!deleteGenre) return;
+    setDeleteLoading(deleteGenre.id);
+    setDeleteError("");
     try {
-      await api(`/genres/${id}`, { method: "DELETE" });
-      fetchGenres();
+      await api(`/genres/${deleteGenre.id}`, { method: "DELETE" });
+      setDeleteGenre(null);
+      await fetchGenres();
     } catch (e) {
-      alert(e instanceof ApiError ? e.message : "Gagal menghapus genre.");
+      setDeleteError(e instanceof ApiError ? e.message : "Gagal menghapus genre.");
     } finally {
       setDeleteLoading(null);
     }
@@ -243,10 +248,11 @@ export default function AdminGenresPage() {
                           <Pencil size={16} />
                         </button>
                         <button
-                          onClick={() => handleDelete(genre.id)}
+                          onClick={() => { setDeleteGenre(genre); setDeleteError(""); }}
                           disabled={deleteLoading === genre.id}
                           className="rounded-lg p-1.5 text-red-400 hover:bg-red-400/10 transition-colors disabled:opacity-50"
                           title="Hapus"
+                          aria-label={`Hapus genre ${genre.name}`}
                         >
                           {deleteLoading === genre.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
                         </button>
@@ -259,6 +265,18 @@ export default function AdminGenresPage() {
           </table>
         )}
       </GlassSurface>
+
+      {deleteGenre && (
+        <ConfirmDialog
+          title="Hapus genre"
+          description={`Hapus genre “${deleteGenre.name}”? Album dan lagu terkait akan dipertahankan tanpa genre.`}
+          confirmLabel="Hapus genre"
+          busy={deleteLoading === deleteGenre.id}
+          error={deleteError}
+          onConfirm={handleDelete}
+          onClose={() => { setDeleteGenre(null); setDeleteError(""); }}
+        />
+      )}
     </div>
   );
 }

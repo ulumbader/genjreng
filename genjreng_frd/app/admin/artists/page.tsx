@@ -5,6 +5,7 @@ import { ArrowLeft, Plus, Pencil, Trash2, Loader2 } from "lucide-react";
 import Link from "next/link";
 import GlassSurface from "@/components/GlassSurface";
 import Modal from "@/components/Modal";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { useRequireAdmin } from "@/lib/useRequireAdmin";
 import { api, ApiError } from "@/lib/api";
 import type { Artist } from "@/types/admin";
@@ -43,6 +44,8 @@ export default function AdminArtistsPage() {
 
   // Delete
   const [deleteLoading, setDeleteLoading] = useState<number | null>(null);
+  const [deleteArtist, setDeleteArtist] = useState<Artist | null>(null);
+  const [deleteError, setDeleteError] = useState("");
 
   const fetchArtists = useCallback(async () => {
     setLoading(true);
@@ -139,14 +142,16 @@ export default function AdminArtistsPage() {
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!window.confirm("Yakin ingin menghapus artis ini?")) return;
-    setDeleteLoading(id);
+  const handleDelete = async () => {
+    if (!deleteArtist) return;
+    setDeleteLoading(deleteArtist.id);
+    setDeleteError("");
     try {
-      await api(`/artists/${id}`, { method: "DELETE" });
-      fetchArtists();
+      await api(`/artists/${deleteArtist.id}`, { method: "DELETE" });
+      setDeleteArtist(null);
+      await fetchArtists();
     } catch (e) {
-      alert(e instanceof ApiError ? e.message : "Gagal menghapus artis.");
+      setDeleteError(e instanceof ApiError ? e.message : "Gagal menghapus artis.");
     } finally {
       setDeleteLoading(null);
     }
@@ -262,9 +267,10 @@ export default function AdminArtistsPage() {
                           title="Edit">
                           <Pencil size={16} />
                         </button>
-                        <button onClick={() => handleDelete(artist.id)} disabled={deleteLoading === artist.id}
+                        <button onClick={() => { setDeleteArtist(artist); setDeleteError(""); }} disabled={deleteLoading === artist.id}
                           className="rounded-lg p-1.5 text-red-400 hover:bg-red-400/10 transition-colors disabled:opacity-50"
-                          title="Hapus">
+                          title="Hapus"
+                          aria-label={`Hapus artis ${artist.name}`}>
                           {deleteLoading === artist.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
                         </button>
                       </div>
@@ -311,6 +317,18 @@ export default function AdminArtistsPage() {
             </div>
           </form>
         </Modal>
+      )}
+
+      {deleteArtist && (
+        <ConfirmDialog
+          title="Hapus artis"
+          description={`Hapus artis “${deleteArtist.name}”? Album dan lagu milik artis ini juga akan terhapus secara permanen.`}
+          confirmLabel="Hapus artis"
+          busy={deleteLoading === deleteArtist.id}
+          error={deleteError}
+          onConfirm={handleDelete}
+          onClose={() => { setDeleteArtist(null); setDeleteError(""); }}
+        />
       )}
     </div>
   );

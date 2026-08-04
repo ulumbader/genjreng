@@ -14,19 +14,26 @@ export function useRequireAdmin() {
   const router = useRouter();
   const token = useAuthStore((s) => s.token);
   const user = useAuthStore((s) => s.user);
+  const hasHydrated = useAuthStore((s) => s.hasHydrated);
+  const fetchMe = useAuthStore((s) => s.fetchMe);
 
   useEffect(() => {
+    if (!hasHydrated) return;
     if (token === null) {
       router.replace("/login");
       return;
     }
+    if (!user) {
+      void fetchMe().catch(() => undefined);
+      return;
+    }
     if (user && user.role !== "admin") {
-      alert("Akses ditolak. Halaman ini hanya untuk admin.");
       router.replace("/");
     }
-  }, [token, user, router]);
+  }, [fetchMe, hasHydrated, token, user, router]);
 
-  const isAdmin = token !== null && user?.role === "admin";
+  const isAdmin = hasHydrated && token !== null && user?.role === "admin";
+  const isChecking = !hasHydrated || (token !== null && user === null);
 
-  return { user, token, isAdmin };
+  return { user, token, hasHydrated, isChecking, isAdmin };
 }

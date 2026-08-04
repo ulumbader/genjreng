@@ -18,9 +18,9 @@ interface Album {
   id: number;
   title: string;
   cover_image: string | null;
-  release_date: string;
+  release_date: string | null;
   artist: { id: number; name: string };
-  genre: { id: number; name: string };
+  genre: { id: number; name: string } | null;
 }
 
 const STORAGE_URL =
@@ -129,7 +129,10 @@ export default async function ArtistDetailPage({
                       {album.title}
                     </p>
                     <p className="text-xs truncate text-text-secondary">
-                      {album.release_date ? new Date(album.release_date).getFullYear() : ""} · {album.genre.name}
+                      {[
+                        album.release_date ? new Date(album.release_date).getFullYear() : null,
+                        album.genre?.name,
+                      ].filter(Boolean).join(" · ") || "Tanpa genre"}
                     </p>
                   </div>
                 </div>
