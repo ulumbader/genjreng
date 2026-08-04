@@ -22,6 +22,8 @@ interface PlayerState {
   currentSong: PlayerSong | null;
   queue: PlayerSong[];
   queueIndex: number;
+  /** Bearer token owning a personalized queue; null for public queues. */
+  queueOwnerToken: string | null;
   isPlaying: boolean;
   currentTime: number;
   duration: number;
@@ -30,7 +32,9 @@ interface PlayerState {
   shuffleHistory: number[];
 
   /* Actions */
-  playSong: (song: PlayerSong, queue?: PlayerSong[]) => void;
+  playSong: (song: PlayerSong, queue?: PlayerSong[], queueOwnerToken?: string | null) => void;
+  /** Collapse a personalized queue when its owning auth identity changes. */
+  releasePrivateQueue: (activeToken: string | null) => void;
   togglePlay: () => void;
   next: () => void;
   previous: () => void;
@@ -54,6 +58,7 @@ export const usePlayerStore = create<PlayerState>()((set, get) => ({
   currentSong: null,
   queue: [],
   queueIndex: -1,
+  queueOwnerToken: null,
   isPlaying: false,
   currentTime: 0,
   duration: 0,
@@ -62,16 +67,29 @@ export const usePlayerStore = create<PlayerState>()((set, get) => ({
   shuffleHistory: [],
   isBeatVisualizerEnabled: false,
 
-  playSong: (song, queue) => {
+  playSong: (song, queue, queueOwnerToken = null) => {
     const newQueue = queue ?? [song];
     const idx = newQueue.findIndex((s) => s.id === song.id);
     set({
       currentSong: song,
       queue: newQueue,
       queueIndex: idx >= 0 ? idx : 0,
+      queueOwnerToken,
       isPlaying: true,
       currentTime: 0,
       duration: song.duration,
+      shuffleHistory: [],
+    });
+  },
+
+  releasePrivateQueue: (activeToken) => {
+    const { currentSong, queueOwnerToken } = get();
+    if (!queueOwnerToken || queueOwnerToken === activeToken) return;
+
+    set({
+      queue: currentSong ? [currentSong] : [],
+      queueIndex: currentSong ? 0 : -1,
+      queueOwnerToken: null,
       shuffleHistory: [],
     });
   },

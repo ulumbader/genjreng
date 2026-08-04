@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StorePlayHistoryRequest;
 use App\Http\Resources\PlayHistoryResource;
 use App\Models\PlayHistory;
+use App\Services\Recommendations\RecommendationCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -46,17 +48,14 @@ class PlayHistoryController extends Controller
     /**
      * Record a new play history entry.
      */
-    public function store(Request $request): JsonResponse
+    public function store(StorePlayHistoryRequest $request, RecommendationCache $recommendationCache): JsonResponse
     {
-        $request->validate([
-            'song_id' => 'required|integer|exists:songs,id',
-        ]);
-
         $history = PlayHistory::create([
             'user_id' => auth()->id(),
-            'song_id' => $request->song_id,
+            'song_id' => (int) $request->validated('song_id'),
             'played_at' => now(),
         ]);
+        $recommendationCache->invalidate((int) auth()->id());
 
         $history->load(['song.artist', 'song.album', 'song.genre']);
 

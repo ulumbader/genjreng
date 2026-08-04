@@ -3,12 +3,13 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\AddPlaylistSongRequest;
 use App\Http\Requests\StorePlaylistRequest;
 use App\Http\Requests\UpdatePlaylistRequest;
 use App\Http\Resources\PlaylistResource;
-use App\Http\Resources\SongResource;
 use App\Models\Playlist;
 use App\Models\Song;
+use App\Services\Recommendations\RecommendationCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -111,7 +112,7 @@ class PlaylistController extends Controller
     /**
      * Remove the specified playlist (owner only).
      */
-    public function destroy(Playlist $playlist): JsonResponse
+    public function destroy(Playlist $playlist, RecommendationCache $recommendationCache): JsonResponse
     {
         if ($playlist->user_id !== auth()->id()) {
             return response()->json([
@@ -125,7 +126,9 @@ class PlaylistController extends Controller
             Storage::disk('public')->delete($playlist->cover_image);
         }
 
+        $userId = (int) $playlist->user_id;
         $playlist->delete();
+        $recommendationCache->invalidate($userId);
 
         return response()->json([
             'success' => true,
@@ -137,22 +140,12 @@ class PlaylistController extends Controller
     /**
      * Add a song to the playlist.
      */
-    public function addSong(Request $request, Playlist $playlist): JsonResponse
+    public function addSong(AddPlaylistSongRequest $request, Playlist $playlist, RecommendationCache $recommendationCache): JsonResponse
     {
-        if ($playlist->user_id !== auth()->id()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Akses ditolak. Playlist ini bukan milik Anda.',
-                'errors' => (object) [],
-            ], 403);
-        }
-
-        $request->validate([
-            'song_id' => 'required|integer|exists:songs,id',
-        ]);
+        $songId = (int) $request->validated('song_id');
 
         // Cek duplikat
-        if ($playlist->songs()->where('song_id', $request->song_id)->exists()) {
+        if ($playlist->songs()->where('song_id', $songId)->exists()) {
             return response()->json([
                 'success' => false,
                 'message' => 'Lagu sudah ada di playlist ini.',
@@ -162,9 +155,10 @@ class PlaylistController extends Controller
 
         $position = $playlist->songs()->count() + 1;
 
-        $playlist->songs()->attach($request->song_id, [
+        $playlist->songs()->attach($songId, [
             'position' => $position,
         ]);
+        $recommendationCache->invalidate((int) $playlist->user_id);
 
         $playlist->load(['songs' => function ($query) {
             $query->orderBy('playlist_song.position', 'asc');
@@ -180,7 +174,7 @@ class PlaylistController extends Controller
     /**
      * Remove a song from the playlist.
      */
-    public function removeSong(Playlist $playlist, Song $song): JsonResponse
+    public function removeSong(Playlist $playlist, Song $song, RecommendationCache $recommendationCache): JsonResponse
     {
         if ($playlist->user_id !== auth()->id()) {
             return response()->json([
@@ -190,7 +184,7 @@ class PlaylistController extends Controller
             ], 403);
         }
 
-        if (!$playlist->songs()->where('song_id', $song->id)->exists()) {
+        if (! $playlist->songs()->where('song_id', $song->id)->exists()) {
             return response()->json([
                 'success' => false,
                 'message' => 'Lagu tidak ditemukan di playlist ini.',
@@ -199,6 +193,7 @@ class PlaylistController extends Controller
         }
 
         $playlist->songs()->detach($song->id);
+        $recommendationCache->invalidate((int) $playlist->user_id);
 
         return response()->json([
             'success' => true,

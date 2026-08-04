@@ -1,9 +1,9 @@
 import { create } from "zustand";
 import { api, apiPaginated } from "@/lib/api";
-
-/* ------------------------------------------------------------------ */
-/*  Types — based on API.md GET /likes response                       */
-/* ------------------------------------------------------------------ */
+import { AsyncKeyLock } from "@/lib/asyncKeyLock";
+import { rollbackLikedMembership } from "@/lib/likedState";
+import { collectSequentialPages } from "@/lib/sequentialPagination";
+import { useAuthStore } from "@/store/authStore";
 
 interface LikeEntry {
   id: number;
@@ -16,116 +16,192 @@ interface LikeEntry {
 }
 
 interface LikedState {
-  /** Set of song IDs that the current user has liked. */
   likedIds: Set<number>;
-
-  /**
-   * Whether the initial fetch from GET /likes has been completed.
-   * Prevents duplicate fetches.
-   */
+  pendingSongIds: Set<number>;
   hydrated: boolean;
-
-  /**
-   * Fetch all liked song IDs from GET /api/v1/likes.
-   * Should be called once after auth is confirmed (e.g. in AppShell).
-   * Safe to call multiple times — no-ops if already hydrated.
-   */
-  hydrate: () => Promise<void>;
-
-  /**
-   * Toggle like state for a song by calling POST /api/v1/likes.
-   * Applies optimistic update immediately, rolls back on error.
-   * Returns the new liked state.
-   */
-  toggle: (songId: number) => Promise<boolean>;
-
-  /**
-   * Check if a song is liked.
-   * Convenience selector — same as `likedIds.has(songId)`.
-   */
+  hydrationError: string | null;
+  identityToken: string | null;
+  hydrate: (token: string) => Promise<void>;
+  toggle: (songId: number, token: string) => Promise<boolean>;
   isLiked: (songId: number) => boolean;
-
-  /**
-   * Reset store to initial state (call on logout).
-   */
   reset: () => void;
 }
 
+interface ActiveHydration {
+  token: string;
+  controller: AbortController;
+  promise: Promise<void>;
+}
+
+let activeHydration: ActiveHydration | null = null;
+const toggleLock = new AsyncKeyLock<string, boolean>();
+
+function tokenIsCurrent(token: string): boolean {
+  return useAuthStore.getState().token === token;
+}
+
+/**
+ * Per-session liked IDs. Hydration and mutations are pinned to a token so a
+ * late response from account A cannot enter account B's in-memory state.
+ */
 export const useLikedStore = create<LikedState>()((set, get) => ({
   likedIds: new Set<number>(),
+  pendingSongIds: new Set<number>(),
   hydrated: false,
+  hydrationError: null,
+  identityToken: null,
 
-  hydrate: async () => {
-    // No-op if already fetched — avoids duplicate requests on re-renders
-    if (get().hydrated) return;
+  hydrate: (token) => {
+    if (get().identityToken === token && get().hydrated) return Promise.resolve();
+    if (activeHydration?.token === token) return activeHydration.promise;
 
-    try {
-      // Mark hydrated before the request to prevent concurrent calls
-      set({ hydrated: true });
+    activeHydration?.controller.abort();
+    const controller = new AbortController();
+    set({
+      likedIds: new Set<number>(),
+      pendingSongIds: new Set<number>(),
+      hydrated: false,
+      hydrationError: null,
+      identityToken: token,
+    });
 
-      // Fetch page 1 to find out total pages
-      const first = await apiPaginated<LikeEntry[]>("/likes?per_page=100");
-      const allEntries = [...first.data];
+    const promise = (async () => {
+      try {
+        const first = await apiPaginated<LikeEntry[]>("/likes?page=1", {
+          authToken: token,
+          signal: controller.signal,
+        });
 
-      // If there are more pages, fetch them all in parallel
-      if (first.meta.last_page > 1) {
-        const pageNumbers = Array.from(
-          { length: first.meta.last_page - 1 },
-          (_, i) => i + 2,
+        const requestIsCurrent = () => (
+          !controller.signal.aborted
+          && activeHydration?.controller === controller
+          && get().identityToken === token
+          && tokenIsCurrent(token)
         );
-        const rest = await Promise.all(
-          pageNumbers.map((page) =>
-            apiPaginated<LikeEntry[]>(`/likes?per_page=100&page=${page}`).then((r) => r.data),
-          ),
+        const allEntries = await collectSequentialPages(
+          {
+            data: first.data,
+            currentPage: first.meta.current_page,
+            lastPage: first.meta.last_page,
+          },
+          async (page) => {
+            const response = await apiPaginated<LikeEntry[]>(`/likes?page=${page}`, {
+              authToken: token,
+              signal: controller.signal,
+            });
+            return {
+              data: response.data,
+              currentPage: response.meta.current_page,
+              lastPage: response.meta.last_page,
+            };
+          },
+          requestIsCurrent,
         );
-        allEntries.push(...rest.flat());
+
+        if (!allEntries || !requestIsCurrent()) {
+          return;
+        }
+
+        set({
+          likedIds: new Set(allEntries.map((entry) => entry.song.id)),
+          hydrated: true,
+          hydrationError: null,
+        });
+      } catch {
+        if (
+          !controller.signal.aborted
+          && activeHydration?.controller === controller
+          && get().identityToken === token
+          && tokenIsCurrent(token)
+        ) {
+          set({
+            hydrated: false,
+            hydrationError: "Status suka gagal dimuat. Coba lagi.",
+          });
+        }
+      } finally {
+        if (activeHydration?.controller === controller) activeHydration = null;
       }
+    })();
 
-      const ids = new Set(allEntries.map((entry) => entry.song.id));
-      set({ likedIds: ids });
-    } catch {
-      // On error, reset hydrated so next call can retry
-      set({ hydrated: false });
-    }
+    activeHydration = { token, controller, promise };
+    return promise;
   },
 
-  toggle: async (songId: number) => {
-    const prev = get().likedIds;
-
-    // Optimistic update
-    const next = new Set(prev);
-    const wasLiked = next.has(songId);
-    if (wasLiked) {
-      next.delete(songId);
-    } else {
-      next.add(songId);
+  toggle: async (songId, token) => {
+    if (get().identityToken !== token || !get().hydrated) {
+      await get().hydrate(token);
     }
-    set({ likedIds: next });
+    if (
+      get().identityToken !== token
+      || !get().hydrated
+      || !tokenIsCurrent(token)
+    ) {
+      return get().likedIds.has(songId);
+    }
 
-    try {
-      const result = await api<{ liked: boolean; song_id: number }>("/likes", {
-        method: "POST",
-        body: { song_id: songId },
-      });
-
-      // Reconcile with server truth in case it differs from optimistic update
-      const confirmed = new Set(get().likedIds);
-      if (result.liked) {
-        confirmed.add(songId);
-      } else {
-        confirmed.delete(songId);
+    const lockKey = `${token}:${songId}`;
+    return toggleLock.run(lockKey, async () => {
+      if (
+        get().identityToken !== token
+        || !get().hydrated
+        || !tokenIsCurrent(token)
+      ) {
+        return get().likedIds.has(songId);
       }
-      set({ likedIds: confirmed });
 
-      return result.liked;
-    } catch {
-      // Roll back optimistic update on error
-      set({ likedIds: prev });
-      return wasLiked;
-    }
+      const pendingSongIds = new Set(get().pendingSongIds);
+      pendingSongIds.add(songId);
+      set({ pendingSongIds });
+
+      const wasLiked = get().likedIds.has(songId);
+      const optimistic = new Set(get().likedIds);
+      if (wasLiked) optimistic.delete(songId);
+      else optimistic.add(songId);
+      set({ likedIds: optimistic });
+
+      try {
+        const result = await api<{ liked: boolean; song_id: number }>("/likes", {
+          method: "POST",
+          body: { song_id: songId },
+          authToken: token,
+        });
+
+        if (get().identityToken !== token || !tokenIsCurrent(token)) return result.liked;
+
+        const confirmed = new Set(get().likedIds);
+        if (result.liked) confirmed.add(songId);
+        else confirmed.delete(songId);
+        set({ likedIds: confirmed });
+        return result.liked;
+      } catch {
+        if (get().identityToken === token && tokenIsCurrent(token)) {
+          set({
+            likedIds: rollbackLikedMembership(get().likedIds, songId, wasLiked),
+          });
+        }
+        return wasLiked;
+      } finally {
+        if (get().identityToken === token) {
+          const remaining = new Set(get().pendingSongIds);
+          remaining.delete(songId);
+          set({ pendingSongIds: remaining });
+        }
+      }
+    });
   },
 
-  isLiked: (songId: number) => get().likedIds.has(songId),
+  isLiked: (songId) => get().likedIds.has(songId),
 
-  reset: () => set({ likedIds: new Set<number>(), hydrated: false }),
+  reset: () => {
+    activeHydration?.controller.abort();
+    activeHydration = null;
+    set({
+      likedIds: new Set<number>(),
+      pendingSongIds: new Set<number>(),
+      hydrated: false,
+      hydrationError: null,
+      identityToken: null,
+    });
+  },
 }));

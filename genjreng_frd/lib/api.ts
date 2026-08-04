@@ -24,13 +24,28 @@ export class ApiError extends Error {
   }
 }
 
+let runtimeAuthTokenProvider: (() => string | null) | null = null;
+
 /**
- * Get the auth token from Zustand persisted localStorage.
- * Avoids importing the store directly to prevent circular dependencies
- * and works outside React tree (e.g. in server-agnostic util).
+ * Register the hydrated auth store as the browser's source of truth. This
+ * keeps requests working when localStorage is unavailable and avoids reading
+ * a stale persisted token during an account transition.
+ */
+export function registerAuthTokenProvider(provider: () => string | null): void {
+  runtimeAuthTokenProvider = provider;
+}
+
+/**
+ * Get the current browser auth token without importing the store directly.
+ * Before the auth store registers, persisted localStorage remains a fallback.
  */
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
+
+  if (runtimeAuthTokenProvider) {
+    return runtimeAuthTokenProvider();
+  }
+
   try {
     const raw = localStorage.getItem("genjreng-auth");
     if (!raw) return null;
@@ -41,13 +56,15 @@ export function getStoredToken(): string | null {
   }
 }
 
-interface RequestOptions extends Omit<RequestInit, "body"> {
+export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
   /** JSON body — will be serialised automatically. Ignored for FormData. */
   body?: unknown;
   /** If true, send body as FormData (multipart/form-data). */
   formData?: FormData;
   /** Skip attaching Authorization header. */
   noAuth?: boolean;
+  /** Pin this request to a caller-captured auth identity. */
+  authToken?: string | null;
 }
 
 /**
@@ -66,9 +83,9 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
  */
 export async function api<T>(
   path: string,
-  options: RequestOptions = {},
+  options: ApiRequestOptions = {},
 ): Promise<T> {
-  const { body, formData, noAuth, headers: extraHeaders, ...rest } = options;
+  const { body, formData, noAuth, authToken, headers: extraHeaders, ...rest } = options;
 
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -79,7 +96,7 @@ export async function api<T>(
 
   // Attach Bearer token if present
   if (!noAuth) {
-    const token = getStoredToken();
+    const token = authToken === undefined ? getStoredToken() : authToken;
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
@@ -128,9 +145,9 @@ export async function api<T>(
  */
 export async function apiPaginated<T>(
   path: string,
-  options: RequestOptions = {},
+  options: ApiRequestOptions = {},
 ): Promise<{ data: T; meta: PaginationMeta }> {
-  const { body, formData, noAuth, headers: extraHeaders, ...rest } = options;
+  const { body, formData, noAuth, authToken, headers: extraHeaders, ...rest } = options;
 
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -140,7 +157,7 @@ export async function apiPaginated<T>(
   };
 
   if (!noAuth) {
-    const token = getStoredToken();
+    const token = authToken === undefined ? getStoredToken() : authToken;
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }

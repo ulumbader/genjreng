@@ -135,6 +135,137 @@ milik user nonaktif dengan status `403`.
 }
 ```
 
+## Home Recommendations
+
+### GET /api/v1/recommendations/home
+
+- Auth: Ya (`auth:sanctum`, akun aktif; dapat dipakai user maupun admin).
+- Rate limit: 60 request per menit mengikuti limiter API per user/IP.
+- Query/body: tidak memerlukan input. `user_id` dari client tidak dipercaya dan
+  tidak memengaruhi hasil; identitas selalu berasal dari bearer token.
+- Algorithm version: `hybrid-content-v1`.
+- Cache: terpisah per user selama 600 detik. Toggle like, tambah/hapus lagu
+  playlist, hapus playlist, dan pencatatan qualified play menginvalidasi cache
+  user terkait. Reorder playlist tidak mengubah taste profile.
+
+Nilai `strategy`:
+
+- `personalized`: sedikitnya lima lagu berbeda memberi sinyal.
+- `sparse_profile`: satu sampai empat lagu berbeda memberi sinyal.
+- `cold_start`: user belum memiliki sinyal.
+- `popular_fallback`: feature flag dimatikan.
+
+Section key yang stabil:
+
+- `for_you`
+- `because_you_like`
+- `discovery`
+- `popular`
+
+Reason code yang dapat dikirim:
+
+- `genre_affinity`
+- `artist_affinity`
+- `album_affinity`
+- `liked_music`
+- `playlist_affinity`
+- `popular_now`
+- `new_release`
+- `discovery`
+
+- Response `200`:
+```json
+{
+  "success": true,
+  "message": "Rekomendasi beranda berhasil diambil.",
+  "data": {
+    "request_id": "8c40e8bc-0cf8-4ed3-a624-7859b765e6ee",
+    "strategy": "personalized",
+    "algorithm_version": "hybrid-content-v1",
+    "generated_at": "2026-08-04T08:00:00.000000Z",
+    "sections": [
+      {
+        "key": "for_you",
+        "title": "Dibuat Untukmu",
+        "subtitle": "Pilihan berdasarkan musik yang kamu dengarkan.",
+        "items": [
+          {
+            "song": {
+              "id": 12,
+              "title": "Contoh Lagu",
+              "duration": 240,
+              "track_number": 1,
+              "play_count": 14,
+              "stream_url": "http://localhost:8001/api/v1/songs/12/stream",
+              "cover_image": null,
+              "artist": {
+                "id": 3,
+                "name": "Contoh Artist",
+                "bio": null,
+                "image": null,
+                "created_at": "2026-08-01T08:00:00.000000Z",
+                "updated_at": "2026-08-01T08:00:00.000000Z"
+              },
+              "album": null,
+              "genre": {
+                "id": 2,
+                "name": "Indie",
+                "created_at": "2026-08-01T08:00:00.000000Z",
+                "updated_at": "2026-08-01T08:00:00.000000Z"
+              },
+              "created_at": "2026-08-01T08:00:00.000000Z",
+              "updated_at": "2026-08-01T08:00:00.000000Z"
+            },
+            "reason": {
+              "code": "genre_affinity",
+              "label": "Karena kamu sering mendengarkan Indie."
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Catatan response:
+
+- Song memakai shape lengkap `SongResource`; `album`, `genre`, dan
+  `cover_image` tetap nullable-safe. `duration` dan `track_number` berupa angka.
+- `subtitle` dan label reason selalu string.
+- Score internal, taste profile, token, email, dan riwayat mentah tidak dikirim.
+- `request_id` baru dibuat per request, termasuk pada cache hit. `generated_at`
+  menunjukkan waktu payload dihitung dan dapat tetap sama pada cache hit.
+- Cold-start dan feature flag off tetap response `200`, bukan error.
+- Guest menerima `401`, akun nonaktif `403`, dan request ke-61 dalam satu menit
+  menerima `429` dengan wrapper error API standar.
+
+Konfigurasi `.env`:
+
+```dotenv
+RECOMMENDATIONS_ENABLED=true
+RECOMMENDATIONS_ALGORITHM_VERSION=hybrid-content-v1
+RECOMMENDATIONS_CACHE_TTL=600
+RECOMMENDATIONS_EXPLORATION_TIMEZONE=Asia/Jakarta
+RECOMMENDATIONS_HISTORY_MAX_SONGS=500
+```
+
+Untuk mematikan personalisasi tanpa rollback kode, ubah
+`RECOMMENDATIONS_ENABLED=false`, lalu muat ulang konfigurasi/proses Laravel.
+Endpoint tetap tersedia dan mengembalikan `strategy=popular_fallback` dengan
+kontrak response yang sama.
+
+`RECOMMENDATIONS_HISTORY_MAX_SONGS` membatasi profil pada lagu berbeda yang
+paling baru diputar (default 500). Sinyal play untuk lagu-lagu tersebut
+diagregasi di database dengan time decay dan repeat cap yang sama, sehingga
+jumlah row history yang dimuat ke aplikasi tetap terbatas.
+
+Pada localhost yang pernah menjalankan config cache, jalankan:
+
+```bash
+php artisan config:clear
+```
+
 ## Artist Studio
 
 - Auth: Ya (`role=user`, akun aktif, dan mempunyai profil Artist untuk endpoint katalog).
@@ -1105,6 +1236,7 @@ is_public=0
 
 ### GET /api/v1/likes
 - Auth: Ya
+- Query opsional: `per_page` (integer 1-100, default `20`)
 - Body: tidak ada
 - Response `200`:
 ```json
@@ -1308,5 +1440,15 @@ hendak dihapus.
   "errors": {
     "file_path": ["Ukuran file audio melebihi batas server."]
   }
+}
+```
+
+### 429 Too Many Requests
+
+```json
+{
+  "success": false,
+  "message": "Terlalu banyak request. Silakan coba lagi nanti.",
+  "errors": {}
 }
 ```

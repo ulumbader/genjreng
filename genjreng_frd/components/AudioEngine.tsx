@@ -3,6 +3,12 @@
 import { useEffect, useRef } from "react";
 import { api } from "@/lib/api";
 import { BassBeatDetector, getBassEnergy } from "@/lib/bassBeatDetector";
+import {
+  advanceListeningQualification,
+  startListeningQualification,
+  switchListeningIdentity,
+} from "@/lib/listeningQualification";
+import { useAuthStore } from "@/store/authStore";
 import { usePlayerStore } from "@/store/playerStore";
 
 declare global {
@@ -17,17 +23,7 @@ interface PlayCountResponse {
   play_count: number;
 }
 
-function hasAuthToken(): boolean {
-  try {
-    const raw = localStorage.getItem("genjreng-auth");
-    if (!raw) return false;
-    return Boolean(JSON.parse(raw)?.state?.token);
-  } catch {
-    return false;
-  }
-}
-
-function recordQualifiedPlay(songId: number) {
+function recordQualifiedPlay(songId: number, ownerToken: string | null) {
   api<PlayCountResponse>(`/songs/${songId}/play`, {
     method: "POST",
     noAuth: true,
@@ -39,10 +35,11 @@ function recordQualifiedPlay(songId: number) {
       /* Playback must continue even if analytics fail. */
     });
 
-  if (hasAuthToken()) {
+  if (ownerToken) {
     api("/history", {
       method: "POST",
       body: { song_id: songId },
+      authToken: ownerToken,
     }).catch(() => {
       /* History failure must not interrupt playback. */
     });
@@ -61,8 +58,9 @@ export default function AudioEngine() {
 
   const prevSongIdRef = useRef<number | null>(null);
   const isSeekingRef = useRef(false);
-  const listenedSecondsRef = useRef(0);
-  const recordedSongIdRef = useRef<number | null>(null);
+  const qualificationRef = useRef(
+    startListeningQualification(null, useAuthStore.getState().token),
+  );
   const listeningTimerRef = useRef<number | null>(null);
 
   const crossfadeStateRef = useRef({
@@ -92,6 +90,17 @@ export default function AudioEngine() {
   const _setCurrentTime = usePlayerStore((s) => s._setCurrentTime);
   const _setDuration = usePlayerStore((s) => s._setDuration);
   const _setIsPlaying = usePlayerStore((s) => s._setIsPlaying);
+
+  // Reset the qualification window synchronously when auth identity changes.
+  // Any eventual history request remains pinned to the identity that listened.
+  useEffect(() => useAuthStore.subscribe((state, previous) => {
+    if (state.token !== previous.token) {
+      qualificationRef.current = switchListeningIdentity(
+        qualificationRef.current,
+        state.token,
+      );
+    }
+  }), []);
 
   // 1. Initialize A/B Players & AudioContext
   useEffect(() => {
@@ -229,8 +238,10 @@ export default function AudioEngine() {
         window.clearInterval(listeningTimerRef.current);
         listeningTimerRef.current = null;
       }
-      listenedSecondsRef.current = 0;
-      recordedSongIdRef.current = null;
+      qualificationRef.current = startListeningQualification(
+        currentSong.id,
+        useAuthStore.getState().token,
+      );
 
       const cfState = crossfadeStateRef.current;
       if (cfState.active) {
@@ -417,16 +428,19 @@ export default function AudioEngine() {
       if (listeningTimerRef.current !== null) return;
       listeningTimerRef.current = window.setInterval(() => {
         if (audio.paused || audio.ended) return;
-        listenedSecondsRef.current += 1;
-
         const song = usePlayerStore.getState().currentSong;
-        if (!song || recordedSongIdRef.current === song.id) return;
+        if (!song) return;
 
         const duration = Number.isFinite(audio.duration) ? audio.duration : song.duration;
         const threshold = Math.max(1, Math.min(10, duration / 2));
-        if (listenedSecondsRef.current >= threshold) {
-          recordedSongIdRef.current = song.id;
-          recordQualifiedPlay(song.id);
+        const advanced = advanceListeningQualification(
+          qualificationRef.current,
+          song.id,
+          threshold,
+        );
+        qualificationRef.current = advanced.state;
+        if (advanced.qualified) {
+          recordQualifiedPlay(song.id, advanced.state.ownerToken);
         }
       }, 1000);
     };

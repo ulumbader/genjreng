@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
-import { api, ApiError } from "@/lib/api";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { api, ApiError, registerAuthTokenProvider } from "@/lib/api";
+import { usePlayerStore } from "@/store/playerStore";
 
 /* ------------------------------------------------------------------ */
 /*  Types — based on API.md Auth responses                            */
@@ -69,6 +70,42 @@ function normalizeUser(
   };
 }
 
+let markAuthHydrated: ((value: boolean) => void) | null = null;
+
+function releasePrivatePlayerQueue(activeToken: string | null) {
+  usePlayerStore.getState().releasePrivateQueue(activeToken);
+}
+
+function getSafeBrowserStorage() {
+  if (typeof window === "undefined") {
+    throw new Error("Browser storage is unavailable during server rendering.");
+  }
+
+  return {
+    getItem: (name: string) => {
+      try {
+        return window.localStorage.getItem(name);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (name: string, value: string) => {
+      try {
+        window.localStorage.setItem(name, value);
+      } catch {
+        // An unavailable storage backend keeps the session memory-only.
+      }
+    },
+    removeItem: (name: string) => {
+      try {
+        window.localStorage.removeItem(name);
+      } catch {
+        // Nothing else is required when storage cannot be mutated.
+      }
+    },
+  };
+}
+
 /**
  * Zustand auth store.
  * Persisted to localStorage under key "genjreng-auth".
@@ -77,64 +114,86 @@ function normalizeUser(
  */
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set, get) => ({
-      token: null,
-      user: null,
-      hasHydrated: false,
+    (set, get) => {
+      markAuthHydrated = (value) => set({ hasHydrated: value });
 
-      login: async (email, password) => {
-        const data = await api<AuthLoginData>("/auth/login", {
-          method: "POST",
-          body: { email, password },
-          noAuth: true,
-        });
-        set({ token: data.token, user: normalizeUser(data.user) });
-      },
+      return {
+        token: null,
+        user: null,
+        hasHydrated: false,
 
-      register: async (name, email, password, passwordConfirmation) => {
-        const data = await api<AuthLoginData>("/auth/register", {
-          method: "POST",
-          body: {
-            name,
-            email,
-            password,
-            password_confirmation: passwordConfirmation,
-          },
-          noAuth: true,
-        });
-        set({ token: data.token, user: normalizeUser(data.user) });
-      },
+        login: async (email, password) => {
+          const data = await api<AuthLoginData>("/auth/login", {
+            method: "POST",
+            body: { email, password },
+            noAuth: true,
+          });
+          releasePrivatePlayerQueue(data.token);
+          set({ token: data.token, user: normalizeUser(data.user) });
+        },
 
-      logout: async () => {
-        try {
-          await api("/auth/logout", { method: "POST" });
-        } catch {
-          // Even if the API call fails, clear local session
-        }
-        set({ token: null, user: null });
-      },
+        register: async (name, email, password, passwordConfirmation) => {
+          const data = await api<AuthLoginData>("/auth/register", {
+            method: "POST",
+            body: {
+              name,
+              email,
+              password,
+              password_confirmation: passwordConfirmation,
+            },
+            noAuth: true,
+          });
+          releasePrivatePlayerQueue(data.token);
+          set({ token: data.token, user: normalizeUser(data.user) });
+        },
 
-      fetchMe: async () => {
-        const token = get().token;
-        if (!token) return;
-        try {
-          const user = await api<User>("/auth/me");
-          set({ user: normalizeUser(user) });
-        } catch (error) {
-          // Only an authentication failure invalidates the local session.
-          if (error instanceof ApiError && error.status === 401) {
-            set({ token: null, user: null });
-            return;
+        logout: async () => {
+          const token = get().token;
+          // Remove private UI immediately; do not keep account data visible while
+          // the best-effort token revocation request is in flight.
+          releasePrivatePlayerQueue(null);
+          set({ token: null, user: null });
+          if (!token) return;
+
+          try {
+            await api("/auth/logout", {
+              method: "POST",
+              authToken: token,
+            });
+          } catch {
+            // Local logout already succeeded even if token revocation fails.
           }
-          throw error;
-        }
-      },
+        },
 
-      clearSession: () => set({ token: null, user: null }),
-      setHasHydrated: (value) => set({ hasHydrated: value }),
-    }),
+        fetchMe: async () => {
+          const token = get().token;
+          if (!token) return;
+          try {
+            const user = await api<User>("/auth/me", { authToken: token });
+            if (get().token !== token) return;
+            set({ user: normalizeUser(user) });
+          } catch (error) {
+            if (get().token !== token) return;
+            // Only an authentication failure invalidates the local session.
+            if (error instanceof ApiError && error.status === 401) {
+              releasePrivatePlayerQueue(null);
+              set({ token: null, user: null });
+              return;
+            }
+            throw error;
+          }
+        },
+
+        clearSession: () => {
+          releasePrivatePlayerQueue(null);
+          set({ token: null, user: null });
+        },
+        setHasHydrated: (value) => set({ hasHydrated: value }),
+      };
+    },
     {
       name: "genjreng-auth",
+      storage: createJSONStorage(getSafeBrowserStorage),
       partialize: (state) => ({ token: state.token, user: state.user }),
       merge: (persisted, current) => {
         const stored = persisted as Partial<AuthState>;
@@ -145,7 +204,17 @@ export const useAuthStore = create<AuthState>()(
           hasHydrated: false,
         };
       },
-      onRehydrateStorage: () => (state) => state?.setHasHydrated(true),
+      onRehydrateStorage: () => (state) => {
+        if (state) {
+          state.setHasHydrated(true);
+        } else if (typeof window !== "undefined") {
+          // Corrupt/unavailable storage must degrade to a guest session rather
+          // than leave auth-dependent client islands in an endless skeleton.
+          markAuthHydrated?.(true);
+        }
+      },
     },
   ),
 );
+
+registerAuthTokenProvider(() => useAuthStore.getState().token);

@@ -7,6 +7,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
 use Illuminate\Http\Exceptions\PostTooLargeException;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -78,6 +79,18 @@ class Handler extends ExceptionHandler
                     'file_path' => ['Ukuran file audio melebihi batas server.'],
                 ],
             ], 413);
+        });
+
+        $this->renderable(function (ThrottleRequestsException $e, $request) {
+            if (! $request->is('api/*')) {
+                return null;
+            }
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Terlalu banyak request. Silakan coba lagi nanti.',
+                'errors' => (object) [],
+            ], 429, $e->getHeaders());
         });
 
         $this->renderable(function (ModelNotFoundException $e, $request) {

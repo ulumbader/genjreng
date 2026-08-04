@@ -3,22 +3,25 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\IndexLikesRequest;
+use App\Http\Requests\ToggleLikeRequest;
 use App\Http\Resources\LikeResource;
 use App\Models\Like;
+use App\Services\Recommendations\RecommendationCache;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 class LikeController extends Controller
 {
     /**
      * Display liked songs for the authenticated user.
      */
-    public function index(Request $request): JsonResponse
+    public function index(IndexLikesRequest $request): JsonResponse
     {
+        $perPage = (int) ($request->validated('per_page') ?? 20);
         $likes = Like::where('user_id', auth()->id())
             ->with(['song.artist', 'song.album', 'song.genre'])
             ->latest()
-            ->paginate(20);
+            ->paginate($perPage);
 
         return response()->json([
             'success' => true,
@@ -36,14 +39,10 @@ class LikeController extends Controller
     /**
      * Toggle like on a song.
      */
-    public function store(Request $request): JsonResponse
+    public function store(ToggleLikeRequest $request, RecommendationCache $recommendationCache): JsonResponse
     {
-        $request->validate([
-            'song_id' => 'required|integer|exists:songs,id',
-        ]);
-
         $userId = auth()->id();
-        $songId = $request->song_id;
+        $songId = (int) $request->validated('song_id');
 
         $like = Like::where('user_id', $userId)
             ->where('song_id', $songId)
@@ -52,6 +51,7 @@ class LikeController extends Controller
         if ($like) {
             // Unlike
             $like->delete();
+            $recommendationCache->invalidate((int) $userId);
 
             return response()->json([
                 'success' => true,
@@ -68,6 +68,7 @@ class LikeController extends Controller
             'user_id' => $userId,
             'song_id' => $songId,
         ]);
+        $recommendationCache->invalidate((int) $userId);
 
         return response()->json([
             'success' => true,

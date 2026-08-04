@@ -1,3 +1,63 @@
+## [Recommendation Phase 0-5 Backend] - Personalisasi Rekomendasi Beranda - 2026-08-04
+
+### Ditambahkan
+
+- Engine hybrid content-based `hybrid-content-v1` dari like, playlist, dan
+  qualified play dengan time decay, explicit floor, repeat cap, confidence
+  blend, recent-play penalty, freshness, popularity, dan exploration harian
+  deterministik pada timezone `Asia/Jakarta`.
+- Candidate pool maksimum 500 lagu, eager loading nullable-safe, diversity
+  re-ranking dengan relaksasi terurut, deduplikasi global antar-section, dan
+  reason code yang aman untuk client.
+- Endpoint privat `GET /api/v1/recommendations/home` untuk user/admin aktif,
+  feature flag popular fallback, Resource khusus, cache 600 detik per user,
+  structured log aman, serta wrapper error `429` yang konsisten.
+- Invalidasi cache best-effort setelah like/unlike, playlist add/remove/destroy,
+  dan qualified play, dilindungi generation token dan lock per user agar build
+  lama tidak dapat menulis ulang cache setelah invalidasi; reorder playlist
+  sengaja tidak mengubah taste profile.
+- History play diagregasi di SQL dengan time decay dan repeat cap yang sama,
+  serta dibatasi pada 500 lagu berbeda yang paling baru diputar secara default.
+  Candidate genre memakai genre album hanya saat `songs.genre_id` bernilai
+  `null`, dan daftar likes mendukung `per_page` 1-100 (default 20).
+- Fixture testing deterministik untuk user Rock, Jazz, campuran, cold-start,
+  serta unit/feature test algoritma, auth, relasi nullable, cache isolation,
+  invalidasi termasuk stale-write race, agregasi history, genre override,
+  pagination likes, rate limit, query guard, observability, dan fallback.
+
+### File yang dibuat/diubah
+
+- `config/recommendations.php`, `.env.example`
+- `app/Services/Recommendations/*`
+- `app/Http/Controllers/Api/RecommendationController.php`
+- `app/Http/Resources/HomeRecommendationResource.php`, `app/Http/Resources/RecommendationItemResource.php`
+- `app/Http/Requests/ToggleLikeRequest.php`, `app/Http/Requests/IndexLikesRequest.php`, `app/Http/Requests/AddPlaylistSongRequest.php`, `app/Http/Requests/StorePlayHistoryRequest.php`
+- `app/Http/Controllers/Api/LikeController.php`, `app/Http/Controllers/Api/PlaylistController.php`, `app/Http/Controllers/Api/PlayHistoryController.php`
+- `app/Exceptions/Handler.php`, `app/Http/Middleware/Authenticate.php`, `routes/api.php`
+- `tests/Unit/Recommendations/*`, `tests/Feature/HomeRecommendationTest.php`, `tests/Support/*`
+- `API.md`, `CHANGELOG.md`
+
+### Catatan
+
+- Baseline sebelum perubahan: 40 test/185 assertion; 3 like, 2 item playlist,
+  89 play history, dan 2 user aktif mempunyai sinyal pada database utama.
+- Inventaris index dan `EXPLAIN` menunjukkan foreign-key index yang ada cukup
+  untuk query aktual MVP. Tidak ada migration atau backup baru karena perubahan
+  schema tidak terbukti diperlukan; migration lama dan data utama tidak diubah.
+- Evaluasi katalog lokal: 177 kandidat, request personal tanpa cache 17 query/55,60 ms,
+  cold-start 12 query/31,36 ms, lalu cache hit 0 query/1,85 ms atau lebih cepat.
+  Hasil mempunyai 0 duplikat, coverage hingga 11 artist dan 7 genre pada profil
+  personal, serta top result Rock/Jazz fixture berbeda dan sesuai genre dominan.
+- Seluruh 68 test dan 674 assertion lulus; Pint pada 33 file terkait lulus,
+  `php artisan route:list --path=api` menampilkan 59 route, dan smoke test HTTP
+  endpoint tanpa token mengembalikan wrapper `401` yang benar, termasuk tanpa
+  header `Accept: application/json`.
+- Fitur dapat dimatikan tanpa rollback dengan
+  `RECOMMENDATIONS_ENABLED=false`; endpoint tetap `200` dengan strategy
+  `popular_fallback` setelah konfigurasi Laravel dimuat ulang.
+
+---
+
 ## [Phase 7] - Polish dan Verifikasi Artist Studio Lokal - 2026-08-04
 
 ### Ditambahkan

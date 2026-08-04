@@ -7,6 +7,7 @@ import PlayerBar from "@/components/PlayerBar";
 import AudioEngine from "@/components/AudioEngine";
 import { useAuthStore } from "@/store/authStore";
 import { useLikedStore } from "@/store/likedStore";
+import { usePlayerStore } from "@/store/playerStore";
 import type { ReactNode } from "react";
 
 /**
@@ -29,14 +30,17 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const token = useAuthStore((s) => s.token);
   const hydrate = useLikedStore((s) => s.hydrate);
   const reset = useLikedStore((s) => s.reset);
+  const releasePrivateQueue = usePlayerStore((s) => s.releasePrivateQueue);
 
   useEffect(() => {
-    if (token) {
-      void hydrate();
-    } else {
-      reset();
-    }
+    reset();
+    if (token) void hydrate(token);
+    return () => reset();
   }, [token, hydrate, reset]);
+
+  useEffect(() => {
+    releasePrivateQueue(token);
+  }, [releasePrivateQueue, token]);
 
   return (
     <>

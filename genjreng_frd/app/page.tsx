@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { fetchPublic } from "@/lib/fetchServer";
 import GlassSurface from "@/components/GlassSurface";
+import HomeRecommendations from "@/components/home/HomeRecommendations";
+import type { RecommendationSong } from "@/types/recommendation";
 import HomeError from "./HomeError";
-import QuickPlaySection, { type QuickPlaySong } from "./QuickPlaySection";
 
 /* ------------------------------------------------------------------ */
 /*  Types based on API.md                                             */
@@ -41,7 +42,7 @@ async function getData() {
     fetchPublic<Genre[]>("/genres"),
     fetchPublic<Artist[]>("/artists"),
     fetchPublic<Album[]>("/albums?sort=release_date", { revalidate: 0 }),
-    fetchPublic<QuickPlaySong[]>("/songs?sort=play_count&per_page=10", { revalidate: 0 }),
+    fetchPublic<RecommendationSong[]>("/songs?sort=play_count&per_page=10", { revalidate: 0 }),
   ]);
   return { genres, artists, albums: albums.slice(0, 12), popularSongs };
 }
@@ -106,16 +107,8 @@ export default async function HomePage() {
         </section>
       )}
 
-      {/* ========== 2. Quick Play (most played songs) ========== */}
-      {popularSongs.length > 0 && (
-        <section>
-          <div className="flex items-baseline justify-between mb-4">
-            <h2 className="font-display text-xl font-semibold">Quick Play</h2>
-            <span className="text-xs text-text-secondary">Paling sering diputar</span>
-          </div>
-          <QuickPlaySection songs={popularSongs} storageUrl={STORAGE_URL} />
-        </section>
-      )}
+      {/* ========== 2. Auth-aware client island with public server fallback ========== */}
+      <HomeRecommendations popularSongs={popularSongs} />
 
       {/* ========== 3. Album Terbaru (glass cards) ========== */}
       {albums.length > 0 && (

@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\GenreController;
 use App\Http\Controllers\Api\LikeController;
 use App\Http\Controllers\Api\PlayHistoryController;
 use App\Http\Controllers\Api\PlaylistController;
+use App\Http\Controllers\Api\RecommendationController;
 use App\Http\Controllers\Api\SearchController;
 use App\Http\Controllers\Api\SongController;
 use App\Http\Controllers\Api\StudioAlbumController;
@@ -73,6 +74,8 @@ Route::prefix('v1')->group(function () {
 
     // User-authenticated endpoints
     Route::middleware(['auth:sanctum', 'active'])->group(function () {
+        Route::get('recommendations/home', [RecommendationController::class, 'home']);
+
         // Playlists
         Route::apiResource('playlists', PlaylistController::class);
         Route::post('playlists/{playlist}/songs', [PlaylistController::class, 'addSong']);

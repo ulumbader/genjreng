@@ -6,6 +6,93 @@ Format entry mengikuti AGENTS.md bagian 8. Jangan menghapus entry lama. Baca sel
 
 ---
 
+## [Phase 5] - Dokumentasi dan Evaluasi Lokal Rekomendasi - 2026-08-04
+
+### Ditambahkan
+
+- Kontrak `GET /api/v1/recommendations/home`, strategy, section key, reason code, nullability, rate limit, cache, konfigurasi, dan prosedur feature flag off.
+- Smoke test production lokal untuk guest dan user terautentikasi, viewport desktop/mobile, dark/light, serta navigasi dan aktivasi tombol rail dengan keyboard.
+
+### File yang dibuat/diubah
+
+- `API.md`, `IMPLEMENTATIONPLAN.md`, `CHANGELOG.md`
+
+### Catatan
+
+- `API.md` frontend dan backend byte-identik dengan SHA-256 `3843A10B5AF0F13BB7698FD16999F6EE9D72EFB372D09A5E3E92070050DC8C5D`.
+- Guest menampilkan `Sedang Populer` tanpa request privat; user terautentikasi menampilkan `Dibuat Untukmu` dengan satu request rekomendasi.
+- Fitur dapat dimatikan melalui `RECOMMENDATIONS_ENABLED=false`; endpoint tetap memakai kontrak yang sama dengan strategy `popular_fallback`.
+- Gate terintegrasi final: 68 test/674 assertion backend dan Pint 33 file terkait lulus; database utama tetap 3 like, 2 item playlist, dan 89 play history tanpa migration baru.
+
+---
+
+## [Phase 4] - Hardening Frontend Rekomendasi - 2026-08-04
+
+### Ditambahkan
+
+- Unit test `node:test` untuk parser seluruh strategy, malformed response, dedupe stabil, mapping queue, relasi nullable, fallback, stale identity, pagination sequential, lock like, dan owner qualified play.
+- Test API client untuk memastikan `AbortSignal` dan bearer token hasil capture diteruskan ke `fetch`.
+- Timeout 15 detik, retry aksesibel, status `aria-live`, focus state, reduced-motion, serta guard queue lintas rail.
+- Guard lintas-akun untuk rekomendasi, state like, playlist picker, queue privat, dan qualified-play; API memakai token runtime ketika storage browser tidak tersedia.
+- Hydration like sequential mengikuti metadata backend, optimistic toggle dikoaleskan per token dan lagu, serta membership lama disembunyikan sampai identity baru selesai hydration.
+
+### File yang dibuat/diubah
+
+- `lib/recommendations.test.ts`, `lib/api.test.ts`, `package.json`
+- `lib/asyncKeyLock.ts`, `lib/listeningQualification.ts`, `lib/sequentialPagination.ts`, `lib/likedState.ts`
+- `hooks/useHomeRecommendations.ts`, `components/home/RecommendationRail.tsx`
+- `components/AppShell.tsx`, `components/AudioEngine.tsx`, `components/LikeButton.tsx`, `components/AddToPlaylistButton.tsx`
+- `store/authStore.ts`, `store/likedStore.ts`, `store/playerStore.ts`, `CHANGELOG.md`
+
+### Catatan
+
+- Logout sekarang menghapus state lokal sebelum request revokasi token selesai; request logout tetap memakai token yang dicapture.
+- Verifikasi akhir: 39 test lulus, lint 0 error dengan 26 warning `<img>` existing, type-check lulus, production build 24 halaman lulus, dan smoke HTTP frontend/backend menghasilkan 200.
+
+---
+
+## [Phase 3] - Client Island Rekomendasi Beranda - 2026-08-04
+
+### Ditambahkan
+
+- Client island yang menunggu hydration auth, tidak meminta endpoint privat untuk guest, dan memakai lagu populer hasil Server Component sebagai fallback.
+- Parser runtime murni untuk kontrak rekomendasi, normalisasi section, dedupe lintas section, dan mapping `PlayerSong` nullable-safe.
+- Rail horizontal reusable dengan reason, queue per section, play/pause, like, tambah ke playlist, skeleton stabil, serta tampilan mobile/desktop dan dark/light berbasis token desain.
+- AbortController, token/user identity lock, stale-response guard, pembersihan payload akun lama, penanganan 401/403, 429, network, 5xx, empty, dan response malformed.
+
+### File yang dibuat/diubah
+
+- `types/recommendation.ts`, `lib/recommendations.ts`
+- `hooks/useHomeRecommendations.ts`
+- `components/home/HomeRecommendations.tsx`, `RecommendationRail.tsx`, `RecommendationSkeleton.tsx`
+- `app/page.tsx`, `app/QuickPlaySection.tsx`
+- `lib/api.ts`, `store/authStore.ts`
+
+### Catatan
+
+- `app/page.tsx` tetap Server Component publik; bearer token tidak pernah dipindahkan ke server.
+- Hasil personal hanya berada dalam state memori client island dan tidak dipersist ke localStorage.
+
+---
+
+## [Phase 0] - Baseline Frontend Rekomendasi - 2026-08-04
+
+### Ditambahkan
+
+- Baseline sebelum perubahan untuk unit test, lint, type-check, production build, dan versi framework.
+- Kontrak frontend dibekukan ke `hybrid-content-v1` serta empat strategy yang ditetapkan implementation plan.
+
+### File yang dibuat/diubah
+
+- `CHANGELOG.md`
+
+### Catatan
+
+- Baseline: Next.js 16.2.10; 23 test lulus; lint 0 error dengan 27 warning `<img>` existing; type-check dan production build lulus.
+- Tidak ada package baru, perubahan database, migration, atau data utama dari pekerjaan frontend.
+
+---
+
 ## [Phase 7] - Polish dan Verifikasi Artist Studio Lokal - 2026-08-04
 
 ### Ditambahkan

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test lib/reorder.test.ts lib/bassBeatDetector.test.ts lib/uploadUtils.test.ts lib/uploadQueue.test.ts lib/upload.test.ts"
+    "test": "node --test lib/reorder.test.ts lib/bassBeatDetector.test.ts lib/uploadUtils.test.ts lib/uploadQueue.test.ts lib/upload.test.ts lib/api.test.ts lib/recommendations.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.24.0",

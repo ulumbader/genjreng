@@ -1,7 +1,9 @@
 # IMPLEMENTATION PLAN - Personalisasi Rekomendasi Musik Beranda Genjreng
 
-- Status: Rencana baru, belum diimplementasikan
+- Status: MVP Phase 0-5 selesai diimplementasikan dan diverifikasi
 - Tanggal penyusunan: 2026-08-04
+- Tanggal penyelesaian: 2026-08-04
+- Phase ditunda: Phase 6 telemetry dan Phase 7 collaborative filtering
 - Lingkungan target: localhost Laragon
 - Frontend: Next.js di folder genjreng_frd
 - Backend: Laravel di folder genjreng
@@ -957,36 +959,36 @@ Hasil collaborative tidak menggantikan seluruh sistem. Ia menjadi satu komponen 
 
 ## 18. Acceptance checklist
 
-- [ ] Tidak ada migrate:fresh atau migrate:refresh.
-- [ ] Backup dibuat sebelum migration additive bila diperlukan.
-- [ ] Database testing terisolasi dari database utama.
-- [ ] Guest tidak memanggil endpoint rekomendasi privat.
-- [ ] User login menerima rekomendasi setelah auth hydration selesai.
-- [ ] Endpoint tidak menerima atau mempercayai user_id dari client.
-- [ ] Likes memengaruhi profil user.
-- [ ] Playlist memengaruhi profil user.
-- [ ] Qualified play memengaruhi profil user.
-- [ ] Interaksi baru lebih kuat daripada qualified play lama.
-- [ ] User dengan preferensi berbeda mendapat ranking berbeda.
-- [ ] User cold-start mendapat hasil nonduplikat dan beragam.
-- [ ] Hasil stabil untuk user dan hari yang sama.
-- [ ] Deterministic exploration dapat memberi variasi antar-user.
-- [ ] Popularity tidak mendominasi seluruh ranking.
-- [ ] Maksimum artist dan genre per section diterapkan saat katalog mencukupi.
-- [ ] Tidak ada duplicate song dalam satu response.
-- [ ] Album dan genre null tidak menyebabkan error.
-- [ ] Score internal dan data user lain tidak dikirim ke frontend.
-- [ ] Cache terisolasi per user.
-- [ ] Like, playlist, dan qualified play menginvalidasi cache user terkait.
-- [ ] Logout atau ganti akun menghapus rekomendasi lama.
-- [ ] Kegagalan rekomendasi tidak menjatuhkan bagian beranda lain.
-- [ ] Queue player dari recommendation rail berfungsi.
-- [ ] Mobile, desktop, dark mode, light mode, dan keyboard lulus pemeriksaan.
-- [ ] Backend test lulus.
-- [ ] Frontend lint, test, type-check, dan build lulus.
-- [ ] Kedua API.md diperbarui identik.
-- [ ] Kedua CHANGELOG.md diperbarui sesuai phase yang dikerjakan.
-- [ ] Feature flag dapat mengembalikan beranda ke popular fallback.
+- [x] Tidak ada migrate:fresh atau migrate:refresh.
+- [x] Tidak ada migration additive yang diperlukan; backup pra-migration baru tidak dijalankan.
+- [x] Database testing terisolasi dari database utama.
+- [x] Guest tidak memanggil endpoint rekomendasi privat.
+- [x] User login menerima rekomendasi setelah auth hydration selesai.
+- [x] Endpoint tidak menerima atau mempercayai user_id dari client.
+- [x] Likes memengaruhi profil user.
+- [x] Playlist memengaruhi profil user.
+- [x] Qualified play memengaruhi profil user.
+- [x] Interaksi baru lebih kuat daripada qualified play lama.
+- [x] User dengan preferensi berbeda mendapat ranking berbeda.
+- [x] User cold-start mendapat hasil nonduplikat dan beragam.
+- [x] Hasil stabil untuk user dan hari yang sama.
+- [x] Deterministic exploration dapat memberi variasi antar-user.
+- [x] Popularity tidak mendominasi seluruh ranking.
+- [x] Maksimum artist dan genre per section diterapkan saat katalog mencukupi.
+- [x] Tidak ada duplicate song dalam satu response.
+- [x] Album dan genre null tidak menyebabkan error.
+- [x] Score internal dan data user lain tidak dikirim ke frontend.
+- [x] Cache terisolasi per user.
+- [x] Like, playlist, dan qualified play menginvalidasi cache user terkait.
+- [x] Logout atau ganti akun menghapus rekomendasi lama.
+- [x] Kegagalan rekomendasi tidak menjatuhkan bagian beranda lain.
+- [x] Queue player dari recommendation rail berfungsi.
+- [x] Mobile, desktop, dark mode, light mode, dan keyboard lulus pemeriksaan.
+- [x] Backend test lulus.
+- [x] Frontend lint, test, type-check, dan build lulus.
+- [x] Kedua API.md diperbarui identik.
+- [x] Kedua CHANGELOG.md diperbarui sesuai phase yang dikerjakan.
+- [x] Feature flag dapat mengembalikan beranda ke popular fallback.
 
 ---
 
