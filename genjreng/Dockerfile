@@ -52,8 +52,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Fix MPM conflict: disable mpm_event, enable mpm_prefork (required for mod_php)
-RUN a2dismod mpm_event 2>/dev/null || true \
+# Ensure only one MPM is active. The PHP Apache image often loads event/worker
+# by default, but Laravel + mod_php requires prefork.
+RUN rm -f /etc/apache2/mods-enabled/mpm_event.* /etc/apache2/mods-enabled/mpm_worker.* \
+    && a2dismod mpm_event 2>/dev/null || true \
+    && a2dismod mpm_worker 2>/dev/null || true \
     && a2enmod mpm_prefork rewrite headers
 
 # Configure Apache to serve from /var/www/html/public

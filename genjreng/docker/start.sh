@@ -41,6 +41,15 @@ echo "[5/5] Configuring Apache..."
 # Railway injects PORT env variable — default to 80 if not set
 PORT="${PORT:-80}"
 
+# Force a single MPM before startup to avoid "More than one MPM loaded"
+for mod in mpm_event mpm_worker; do
+    a2dismod "$mod" 2>/dev/null || true
+    rm -f "/etc/apache2/mods-enabled/${mod}.load"
+    rm -f "/etc/apache2/mods-enabled/${mod}.conf"
+done
+
+a2enmod mpm_prefork 2>/dev/null || true
+
 # Update Apache to listen on Railway's port
 sed -i "s/Listen 80/Listen ${PORT}/g" /etc/apache2/ports.conf
 sed -i "s/:80/:${PORT}/g" /etc/apache2/sites-available/000-default.conf
