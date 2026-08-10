@@ -1,5 +1,4 @@
 #!/bin/bash
-set -e
 
 echo "========================================="
 echo " Genjreng - Starting deployment..."
@@ -13,9 +12,24 @@ php artisan config:cache
 echo "[2/5] Caching routes..."
 php artisan route:cache
 
-# ---- 3. Run migrations ----
+# ---- 3. Run migrations (don't crash if DB not ready yet) ----
 echo "[3/5] Running database migrations..."
-php artisan migrate --force
+MAX_RETRIES=5
+RETRY_DELAY=5
+for i in $(seq 1 $MAX_RETRIES); do
+    if php artisan migrate --force 2>&1; then
+        echo "  ✓ Migrations completed successfully."
+        break
+    else
+        if [ $i -eq $MAX_RETRIES ]; then
+            echo "  ✗ Migrations failed after $MAX_RETRIES attempts. Starting app anyway..."
+            echo "  → Check your database connection variables in Railway."
+        else
+            echo "  → Attempt $i/$MAX_RETRIES failed. Retrying in ${RETRY_DELAY}s..."
+            sleep $RETRY_DELAY
+        fi
+    fi
+done
 
 # ---- 4. Create storage symlink ----
 echo "[4/5] Creating storage symlink..."
